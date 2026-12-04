@@ -434,17 +434,7 @@ class ConversationManager
             $greeting = "¡Hola {$tratamiento} {$nombre}! 👋";
         }
 
-        $response = $greeting . " Bienvenido al servicio de agua.\n\n";
-        $response .= "¿En qué podemos ayudarte hoy?\n\n";
-        $response .= "*MENÚ PRINCIPAL*\n";
-        $response .= "1. Consultar saldo 💧\n";
-        $response .= "2. Ver factura 📄\n";
-        $response .= "3. Realizar un pago 💳\n";
-        $response .= "4. Problemas con mi servicio de agua 🔧\n";
-        $response .= "6. Hablar con un operador 👤\n\n";
-        $response .= "Responde con el *número* de la opción.";
-        
-        return $response;
+        return $greeting . " Bienvenido al servicio de agua.\n\n" . self::menuText();
     }
 
     private function getTratamiento(string $name): string
@@ -466,10 +456,15 @@ class ConversationManager
             'menu_shown' => true,
         ])]);
 
+        return self::menuText();
+    }
+
+    public static function menuText(): string
+    {
         return "*MENÚ PRINCIPAL*\n" .
             "1. Consultar saldo\n" .
             "2. Ver factura\n" .
-            "3. Realizar un pago\n" .
+            (config('crm.collections_enabled') ? "3. Realizar un pago\n" : "3. Orientación sobre facturación\n") .
             "4. Reportar un problema con el servicio\n" .
             "6. Hablar con un operador\n\n" .
             "Responde con el número de una opción.";
@@ -477,6 +472,10 @@ class ConversationManager
 
     private function handleConsultarSaldo(Client $client, Conversation $conversation)
     {
+        if (!config('crm.account_lookup_enabled')) {
+            return $this->handOffAccountInquiry($conversation);
+        }
+
         $bills = $client->meters()
             ->with(['bills' => fn ($query) => $query->whereIn('status', ['pending', 'overdue'])])
             ->get()
@@ -502,6 +501,10 @@ class ConversationManager
 
     private function handleVerFactura(Client $client, Conversation $conversation): string
     {
+        if (!config('crm.account_lookup_enabled')) {
+            return $this->handOffAccountInquiry($conversation);
+        }
+
         $bill = $client->meters()
             ->with(['bills' => fn ($query) => $query->latest('issue_date')->limit(1)])
             ->get()
@@ -545,6 +548,10 @@ class ConversationManager
      */
     private function processMedidorInput(Client $client, Conversation $conversation, string $text)
     {
+        if (!config('crm.account_lookup_enabled')) {
+            return $this->handOffAccountInquiry($conversation);
+        }
+
         // Extraer número (6-8 dígitos)
         if (preg_match('/\d{6,8}/', $text, $matches)) {
             $medidor = $matches[0];
@@ -565,7 +572,9 @@ class ConversationManager
             $response = "✅ *INFORMACIÓN DE SALDO*\n\n";
             $response .= "📊 Número de medidor: *{$medidor}*\n";
             $response .= "💰 Saldo pendiente: *Bs {$saldo}*\n";
-            $response .= "📅 Último pago: 15/08/2026\n\n";
+            if (!config('crm.collections_enabled')) {
+                return $response;
+            }
             $response .= "¿Deseas realizar el pago ahora?\n";
             $response .= "1️⃣ Sí, pagar ahora\n";
             $response .= "2️⃣ No, volver al menú principal\n";
@@ -582,8 +591,19 @@ class ConversationManager
     /**
      * Manejar pago de deuda
      */
+    private function handOffAccountInquiry(Conversation $conversation): string
+    {
+        $this->transferToOperator($conversation, 'consulta_facturacion');
+
+        return 'Un operador puede orientarte sobre tu cuenta después de verificar tus datos. Evita compartir documentos personales en este chat.';
+    }
+
     private function handlePagarDeuda(Conversation $conversation)
     {
+        if (!config('crm.collections_enabled')) {
+            $this->transferToOperator($conversation, 'consulta_facturacion');
+            return 'Un operador atenderá tu consulta de facturación. Los pagos se gestionan en caja.';
+        }
         $this->transferToOperator($conversation, 'pago');
 
         return "✅ Tu solicitud de pago fue enviada a un operador.\n\n" .
@@ -611,7 +631,9 @@ class ConversationManager
             $response .= "⚠️ *AVISO:* En este momento nuestras oficinas están *CERRADAS*.\n\n";
             $response .= "Sin embargo, puedes:\n";
             $response .= "1️⃣ Consultar tu saldo en línea\n";
-            $response .= "2️⃣ Pagar mediante QR (disponible 24/7)\n";
+            if (config('crm.collections_enabled')) {
+                $response .= "2️⃣ Pagar mediante QR (disponible 24/7)\n";
+            }
             $response .= "3️⃣ Reportar emergencias\n\n";
             $response .= "¿Qué deseas hacer?";
         } else {
@@ -644,6 +666,9 @@ class ConversationManager
 
     private function processMetodoPagoInput(Conversation $conversation, string $text): string
     {
+        if (!config('crm.collections_enabled')) {
+            return $this->handlePagarDeuda($conversation);
+        }
         if ($text === '1' || str_contains($text, 'qr')) {
             $response = "✅ *QR SIMPLE*\n\n";
             $response .= "📱 Escanea este código QR para realizar tu pago:\n\n[QR CODE]\n\n";

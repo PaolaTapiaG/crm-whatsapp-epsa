@@ -23,7 +23,7 @@ return new class extends Migration
         DB::table('messages')->update([
             'sender_type' => DB::raw("CASE sender WHEN 'user' THEN 'customer' WHEN 'bot' THEN 'ai' WHEN 'human' THEN 'operator' WHEN 'system' THEN 'system' ELSE 'system' END"),
             'content' => DB::raw('text'),
-            'ai_generated' => DB::raw("CASE WHEN sender = 'bot' THEN 1 ELSE 0 END"),
+            'ai_generated' => DB::raw("CASE WHEN sender = 'bot' THEN TRUE ELSE FALSE END"),
         ]);
     }
 

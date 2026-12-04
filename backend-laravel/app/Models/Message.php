@@ -24,6 +24,7 @@ class Message extends Model
         'confidence',
         'metadata',
         'whatsapp_message_id',
+        'outbound_request_id',
         'ai_generated',
         'internal',
         'read_at',

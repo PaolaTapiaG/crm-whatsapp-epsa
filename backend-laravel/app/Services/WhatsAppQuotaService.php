@@ -18,6 +18,7 @@ class WhatsAppQuotaService
         $used = Message::query()
             ->where('internal', false)
             ->whereIn('sender', ['bot', 'human'])
+            ->where(fn ($query) => $query->whereNull('outbound_request_id')->orWhereNotNull('whatsapp_message_id'))
             ->whereBetween('created_at', [$periodStart, $periodEnd])
             ->count();
 

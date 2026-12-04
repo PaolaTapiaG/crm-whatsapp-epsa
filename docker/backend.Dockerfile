@@ -5,7 +5,7 @@ WORKDIR /var/www/html
 
 RUN apt-get update \
         && apt-get install -y --no-install-recommends git unzip libpq-dev libsqlite3-dev \
-        && docker-php-ext-install pdo_mysql pdo_pgsql pdo_sqlite \
+        && docker-php-ext-install pcntl pdo_mysql pdo_pgsql pdo_sqlite \
         && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
@@ -26,6 +26,9 @@ RUN composer dump-autoload --no-dev --optimize \
 RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views bootstrap/cache \
         && chmod -R 775 storage bootstrap/cache
 
+COPY docker/start-crm.sh /usr/local/bin/start-crm
+ENV QUEUE_CONNECTION=database WHATSAPP_OUTBOUND_QUEUE=whatsapp-outbound WHATSAPP_AGENT_MODE=supervised
+
 EXPOSE 10000
 
-CMD ["sh", "-c", "php artisan config:clear && exec env PHP_CLI_SERVER_WORKERS=2 php artisan serve --no-reload --host=0.0.0.0 --port=${PORT:-10000}"]
+CMD ["bash", "/usr/local/bin/start-crm"]

@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Jobs\ProcessMessageJob;
 use App\Models\Client;
+use Illuminate\Support\Facades\DB;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Services\IA\ConversationManager;
@@ -22,6 +24,42 @@ class WhatsAppService
         $this->conversationManager = new ConversationManager($this->ollamaService);
     }
 
+    public function queueIncomingMessage(array $data): array
+    {
+        $connection = WhatsAppQueue::connection();
+        $atomic = WhatsAppQueue::sharesTransaction($connection);
+        $process = in_array(config('agent.mode'), ['legacy', 'supervised', 'autonomous'], true);
+        $receipt = DB::transaction(function () use ($data, $connection, $atomic, $process): array {
+            $receipt = $this->ingestIncomingMessage($data + ['queue_pending' => $process && !$atomic]);
+            $queued = $process && !$receipt['duplicate'] && $atomic;
+            if ($queued) {
+                ProcessMessageJob::dispatch($data + ['stored_message_id' => $receipt['message_id']])
+                    ->onConnection($connection)->beforeCommit();
+            }
+
+            return $receipt + ['queued' => $queued];
+        }, 3);
+
+        // An external broker needs a committed message. A failed push leaves it pending for Meta's retry.
+        if (!$atomic && $process) {
+            $receipt['queued'] = DB::transaction(function () use ($data, $receipt, $connection): bool {
+                $message = Message::query()->lockForUpdate()->find($receipt['message_id']);
+                if (!$message || !data_get($message->metadata, 'queue_pending')) {
+                    return false;
+                }
+                ProcessMessageJob::dispatch($data + ['stored_message_id' => $message->id])
+                    ->onConnection($connection)->beforeCommit();
+                $metadata = $message->metadata;
+                unset($metadata['queue_pending']);
+                $message->update(['metadata' => $metadata]);
+
+                return true;
+            });
+        }
+
+        return $receipt;
+    }
+
     /**
      * Guardar un mensaje entrante sin generar respuesta automática.
      * Se usa en webhooks reales para responder rápido a Meta y dejar la
@@ -29,22 +67,21 @@ class WhatsAppService
      */
     public function ingestIncomingMessage(array $data): array
     {
-        $client = $this->findOrCreateClient($data);
-        $conversation = $this->findOrCreateConversation($client, $data);
-
         if (!empty($data['message_id'])) {
-            $existing = Message::where('whatsapp_message_id', $data['message_id'])->first();
+            $existing = Message::withTrashed()->with('conversation')->where('whatsapp_message_id', $data['message_id'])->first();
             if ($existing) {
                 return [
                     'success' => true,
                     'duplicate' => true,
-                    'conversation_id' => $conversation->id,
+                    'conversation_id' => $existing->conversation_id,
                     'message_id' => $existing->id,
-                    'session_id' => $conversation->session_id,
+                    'session_id' => $existing->conversation->session_id,
                 ];
             }
         }
 
+        $client = $this->findOrCreateClient($data);
+        $conversation = $this->findOrCreateConversation($client, $data);
         $userMessage = $this->saveUserMessage($conversation, $data);
         $client->update(['last_interaction_at' => now()]);
 
@@ -320,14 +357,27 @@ class WhatsAppService
      */
     private function saveUserMessage(Conversation $conversation, array $data)
     {
+        $metadata = ['message_type' => $data['message_type'] ?? 'text'];
+        if (!empty($data['queue_pending'])) {
+            $metadata['queue_pending'] = true;
+        }
+        if (!empty($data['media_id'])) {
+            $metadata += [
+                'media_id' => $data['media_id'],
+                'media_type' => $data['message_type'],
+                'caption' => $data['caption'] ?? '',
+            ];
+        }
+        if (isset($data['received_timestamp'])) {
+            $metadata['received_timestamp'] = $data['received_timestamp'];
+        }
+
         return Message::create([
             'conversation_id' => $conversation->id,
             'whatsapp_message_id' => $data['message_id'] ?? null,
             'sender' => 'user',
             'text' => $data['text'] ?? '',
-            'metadata' => [
-                'message_type' => $data['message_type'] ?? 'text'
-            ]
+            'metadata' => $metadata,
         ]);
     }
 
@@ -358,7 +408,7 @@ class WhatsAppService
                 ]),
             ]);
 
-            return "Gracias {$name}. Bienvenido al servicio de agua EPSA El Portillo.\n\nMenu de atencion:\n1. Consultar saldo\n2. Pagar deuda por QR\n3. Reportar fuga o falta de agua\n4. Horarios y ubicacion\n5. Hablar con operador";
+            return "Gracias {$name}. Bienvenido a EPSA El Portillo.\n\n" . ConversationManager::menuText();
         }
 
         if (blank($client->name)) {

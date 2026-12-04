@@ -23,6 +23,10 @@ return [
         'telegram' => false,
     ],
 
+    'account_lookup_enabled' => (bool) env('CRM_ACCOUNT_LOOKUP_ENABLED', false),
+    'collections_enabled' => (bool) env('CRM_COLLECTIONS_ENABLED', false),
     'auth_enabled' => (bool) env('CRM_AUTH_ENABLED', false),
     'session_hours' => (int) env('CRM_SESSION_HOURS', 12),
+    'odeco_holidays' => array_values(array_filter(array_map('trim', explode(',', (string) env('CRM_ODECO_HOLIDAYS', ''))))),
+    'odeco_automation_token' => env('CRM_ODECO_AUTOMATION_TOKEN'),
 ];

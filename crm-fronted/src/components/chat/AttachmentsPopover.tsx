@@ -19,6 +19,7 @@ type Action = 'menu' | 'broadcast' | 'invoice' | 'quick' | 'photo' | 'qr';
 
 interface Props {
   action: Action;
+  collectionsEnabled: boolean;
   setAction: (a: Action) => void;
   onClose: () => void;
   active: Conversation | null;
@@ -30,6 +31,7 @@ interface Props {
 
 export const AttachmentsPopover: React.FC<Props> = ({
   action,
+  collectionsEnabled,
   setAction,
   onClose,
   active,
@@ -40,12 +42,12 @@ export const AttachmentsPopover: React.FC<Props> = ({
 }) => {
   return (
     <div className="absolute bottom-[58px] left-0 z-30 w-[340px] rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[0_20px_50px_rgba(15,23,42,0.12)]">
-      {action === 'menu' && <MenuView setAction={setAction} />}
+      {action === 'menu' && <MenuView collectionsEnabled={collectionsEnabled} setAction={setAction} />}
       {action === 'quick' && <QuickRepliesView setAction={setAction} onClose={onClose} onNotice={onNotice} />}
       {action === 'broadcast' && <BroadcastView setAction={setAction} onClose={onClose} onNotice={onNotice} />}
-      {action === 'qr' && <QrView setAction={setAction} onClose={onClose} active={active} onNotice={onNotice} />}
+      {collectionsEnabled && action === 'qr' && <QrView setAction={setAction} onClose={onClose} active={active} onNotice={onNotice} />}
       {action === 'photo' && <PhotoView setAction={setAction} onClose={onClose} active={active} onNotice={onNotice} />}
-      {action === 'invoice' && (
+      {collectionsEnabled && action === 'invoice' && (
         <InvoiceView
           setAction={setAction}
           onClose={onClose}
@@ -76,7 +78,7 @@ const Header: React.FC<{ title: string; onBack: () => void }> = ({ title, onBack
   </div>
 );
 
-const MenuView: React.FC<{ setAction: (a: Action) => void }> = ({ setAction }) => {
+const MenuView: React.FC<{ setAction: (a: Action) => void; collectionsEnabled: boolean }> = ({ setAction, collectionsEnabled }) => {
   const items: Array<{ key: Action; label: string; Icon: React.ElementType; tone: 'sky' | 'slate' }> = [
     { key: 'broadcast', label: 'Enviar anuncio', Icon: Megaphone, tone: 'sky' },
     { key: 'qr', label: 'Enviar QR', Icon: QrCode, tone: 'slate' },
@@ -87,7 +89,7 @@ const MenuView: React.FC<{ setAction: (a: Action) => void }> = ({ setAction }) =
 
   return (
     <div className="space-y-2">
-      {items.map(({ key, label, Icon, tone }) => (
+      {items.filter(item => collectionsEnabled || !['qr', 'invoice'].includes(item.key)).map(({ key, label, Icon, tone }) => (
         <button
           key={key}
           type="button"

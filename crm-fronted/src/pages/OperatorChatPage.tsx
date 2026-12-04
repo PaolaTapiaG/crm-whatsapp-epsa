@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, Bell, Menu, Plus, Search } from 'lucide-react';
 import AdminSidebar, {
   SIDEBAR_WIDTH_COMPACT,
@@ -7,6 +8,7 @@ import AdminSidebar, {
 import { ConversationList, MessageList } from '../components/chat/ConversationList';
 import { ChatHeader } from '../components/chat/ChatHeader';
 import { ChatComposer } from '../components/chat/ChatComposer';
+import { AgentDraftPanel } from '../components/chat/AgentDraftPanel';
 import { AttachmentsPopover } from '../components/chat/AttachmentsPopover';
 import { ClientPanel } from '../components/chat/ClientPanel';
 import { MobileLayout } from '../components/chat/MobileLayout';
@@ -18,7 +20,7 @@ import { useVoiceRecorder } from '../hooks/useVoiceRecorder';
 import { api } from '../services/api';
 import { notifyOperator, requestNotificationPermission, unlockOperatorAudio } from '../lib/notifyOperator';
 import { readStored, writeStored } from '../lib/storage';
-import { conversationChannel, isManualConversation } from '../lib/format';
+import { conversationChannel, isManualConversation, requiresAttention } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import {
   conversationActivityTime,
@@ -138,6 +140,8 @@ const OperatorChatPage: React.FC = () => {
 
   const {
     messages,
+    append: appendMessage,
+    syncError,
     reload: reloadMessages,
   } = useMessages(active?.id);
 
@@ -219,9 +223,7 @@ const OperatorChatPage: React.FC = () => {
         const matchesFilter =
           filter === 'all' ||
           (filter === 'pending' && ['pending', 'transferred'].includes(conversation.status)) ||
-          (filter === 'attention' &&
-            conversation.priority === 'high' &&
-            conversation.status === 'active') ||
+          (filter === 'attention' && requiresAttention(conversation)) ||
           (filter === 'active' && conversation.status === 'active') ||
           (filter === 'closed' &&
             ['closed', 'finished'].includes(conversation.status));
@@ -230,7 +232,8 @@ const OperatorChatPage: React.FC = () => {
       })
       .sort(
         (left, right) =>
-          conversationActivityTime(right) - conversationActivityTime(left)
+          (filter === 'attention' ? Number(right.priority === 'urgent') - Number(left.priority === 'urgent') : 0)
+          || conversationActivityTime(right) - conversationActivityTime(left)
       );
   }, [conversations, filter, channelFilter, query]);
 
@@ -242,19 +245,37 @@ const OperatorChatPage: React.FC = () => {
     setMobileView('chat');
   };
 
+  const [sendingChats, setSendingChats] = useState<number[]>([]);
+  const currentChatId = useRef(active?.id);
+  currentChatId.current = active?.id;
+  const sendingText = active ? sendingChats.includes(active.id) : false;
+  const textRequest = useRef(new Map<number, { id: string; text: string; sending: boolean }>());
   const sendText = async (content = text) => {
-    if (!active || !content.trim()) return;
-    if (isManualConversation(active)) return;
+    if (!active || !content.trim() || isManualConversation(active)) return;
+    const id = active.id;
+    const body = content.trim();
+    const pending = textRequest.current.get(id);
+    if (pending?.sending) return;
+    const request = { id: pending?.text === body ? pending.id : crypto.randomUUID(), text: body, sending: true };
+    textRequest.current.set(id, request);
+    setSendingChats((ids) => [...ids, id]);
+    setNotice('');
     try {
-      await api.sendOperatorMessage({
-        to: active.client?.whatsapp_number || '',
-        text: content,
-        conversation_id: active.id,
+      const message = await api.sendOperatorMessage({
+        text: body,
+        conversation_id: id,
+        request_id: request.id,
       });
-      setText('');
-      await reloadMessages();
+      textRequest.current.delete(id);
+      if (currentChatId.current === id) setText((current) => current === content ? '' : current);
+      appendMessage(id, message);
     } catch (error: any) {
-      setNotice(error?.response?.data?.error || error?.message || 'No se pudo enviar el mensaje.');
+      request.sending = false;
+      if (currentChatId.current === id) {
+        setNotice(error?.response?.data?.message || 'No se confirmó la recepción en el CRM. Vuelve a pulsar enviar para comprobar el mismo intento.');
+      }
+    } finally {
+      setSendingChats((ids) => ids.filter((item) => item !== id));
     }
   };
 
@@ -406,9 +427,12 @@ const OperatorChatPage: React.FC = () => {
           filteredConversations={filteredConversations}
           onSelect={handleSelect}
           messages={messages}
+          syncError={syncError}
+          onDraftSent={() => void reloadMessages()}
           text={text}
           setText={setText}
           onSend={() => sendText()}
+          sendingText={sendingText}
           onAttachment={sendAttachment}
           query={query}
           setQuery={setQuery}
@@ -557,6 +581,10 @@ const OperatorChatPage: React.FC = () => {
                         onRequestClose={requestClose}
                         onAssignMe={signedInUser ? () => void assignConversation(signedInUser.id) : undefined}
                       />
+                      <div className="flex justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-1.5 text-xs">
+                        <Link className="font-semibold text-[var(--color-primary)] underline" to={`/admin/tickets?conversation_id=${active.id}&channel=${conversationChannel(active)}`}>Expedientes de esta conversación</Link>
+                        {syncError && <span role="status">Actualización interrumpida. Reintentando…</span>}
+                      </div>
 
                       {searchOpen && (
                         <div className="border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2">
@@ -575,6 +603,9 @@ const OperatorChatPage: React.FC = () => {
                         conversationId={active.id}
                         searchQuery={chatSearch}
                       />
+                      {!isManualConversation(active) && <AgentDraftPanel
+                        key={active.id} conversationId={active.id} onSent={() => void reloadMessages()}
+                      />}
 
                       <div className="relative">
                         {isManualConversation(active) ? (
@@ -589,15 +620,16 @@ const OperatorChatPage: React.FC = () => {
                           text={text}
                           setText={setText}
                           onSend={() => sendText()}
+                          sendingText={sendingText}
                           onAttachment={sendAttachment}
                           onToggleAttachments={() => {
                             setAttachmentAction('menu');
                             setAttachmentsOpen((current) => !current);
                           }}
-                          onOpenInvoice={() => {
+                          onOpenInvoice={quota?.collections_enabled ? () => {
                             setAttachmentAction('invoice');
                             setAttachmentsOpen(true);
-                          }}
+                          } : undefined}
                           onStartRecording={startRecording}
                           onStopRecording={stopRecording}
                           recording={recording}
@@ -605,6 +637,7 @@ const OperatorChatPage: React.FC = () => {
 
                         {!isManualConversation(active) && attachmentsOpen && (
                           <AttachmentsPopover
+                            collectionsEnabled={quota?.collections_enabled === true}
                             action={attachmentAction}
                             setAction={setAttachmentAction}
                             onClose={() => setAttachmentsOpen(false)}

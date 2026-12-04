@@ -62,13 +62,13 @@ class CrmAuthTest extends TestCase
 
     public function test_authorized_operator_can_open_whatsapp_attachment(): void
     {
-        config(['whatsapp.api_url' => 'https://graph.facebook.com/v22.0', 'whatsapp.access_token' => 'test-token']);
+        config(['whatsapp.api_url' => 'https://graph.facebook.com/v22.0', 'whatsapp.access_token' => 'test-token', 'whatsapp.phone_number_id' => '987']);
         $secretary = User::factory()->create(['role' => 'secretary']);
         $conversation = Conversation::factory()->create();
         Message::create(['conversation_id' => $conversation->id, 'sender' => 'human', 'text' => 'Factura PDF', 'metadata' => ['media_id' => '123456', 'media_type' => 'document']]);
         Http::fake([
-            'https://graph.facebook.com/v22.0/123456' => Http::response(['url' => 'https://cdn.example.test/file.pdf', 'mime_type' => 'application/pdf']),
-            'https://cdn.example.test/file.pdf' => Http::response('%PDF-test', 200, ['Content-Type' => 'application/pdf']),
+            'https://graph.facebook.com/v22.0/123456?phone_number_id=987' => Http::response(['url' => 'https://lookaside.fbsbx.com/file.pdf', 'mime_type' => 'application/pdf']),
+            'https://lookaside.fbsbx.com/file.pdf' => Http::response('%PDF-test', 200, ['Content-Type' => 'application/pdf']),
         ]);
         $token = $this->postJson('/api/v1/auth/login', ['email' => $secretary->email, 'password' => 'password'])->json('token');
 

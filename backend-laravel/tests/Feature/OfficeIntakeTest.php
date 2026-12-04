@@ -146,7 +146,7 @@ class OfficeIntakeTest extends TestCase
         $this->assertContains('sms', array_column($inbox->json('data'), 'channel'));
     }
 
-    public function test_emergency_requires_a_tentative_response_date(): void
+    public function test_emergency_can_be_registered_immediately_with_a_default_deadline(): void
     {
         $token = $this->secretaryToken();
         $payload = [
@@ -160,12 +160,13 @@ class OfficeIntakeTest extends TestCase
             'category' => 'falta_agua',
             'priority' => 'urgent',
         ];
-        $this->withToken($token)->postJson('/api/v1/operator/intake', $payload)
-            ->assertUnprocessable()->assertJsonValidationErrors('response_due_at');
-        $response = $this->withToken($token)->postJson('/api/v1/operator/intake', $payload + [
-            'response_due_at' => now()->addHours(12)->toIso8601String(),
-        ])->assertCreated();
+        $response = $this->withToken($token)->postJson('/api/v1/operator/intake', $payload)->assertCreated();
         $this->assertSame('emergencia', $response->json('data.ticket.metadata.case_type'));
+        $this->assertSame($response->json('data.ticket.metadata.attention_due_at'), $response->json('data.ticket.metadata.response_due_at'));
+        $this->assertSame(
+            \Carbon\Carbon::parse($response->json('data.ticket.metadata.received_at'))->addHours(24)->timestamp,
+            \Carbon\Carbon::parse($response->json('data.ticket.attention_due_at'))->timestamp,
+        );
     }
 
     public function test_emergency_deadline_starts_at_original_receipt_not_digitization(): void

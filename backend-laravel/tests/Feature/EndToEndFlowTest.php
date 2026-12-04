@@ -81,8 +81,21 @@ class EndToEndFlowTest extends TestCase
         });
     }
 
+    public function test_pilot_routes_personal_balance_requests_to_an_operator(): void
+    {
+        $client = Client::factory()->create(['name' => 'Cliente', 'metadata' => ['name_confirmed' => true]]);
+        $conversation = Conversation::factory()->create(['client_id' => $client->id, 'status' => 'active']);
+        $result = app(WhatsAppService::class)->processIncomingMessage([
+            'from' => $client->whatsapp_number, 'session_id' => $conversation->session_id,
+            'text' => 'quiero saber mi saldo', 'message_id' => 'wamid-pilot-balance',
+        ]);
+        $this->assertStringContainsString('después de verificar tus datos', $result['response']);
+        $this->assertSame('transferred', $conversation->fresh()->status);
+    }
+
     public function test_balance_uses_real_pending_bills(): void
     {
+        config(['crm.account_lookup_enabled' => true]);
         Http::fake();
         $client = Client::factory()->create(['name' => 'Cliente', 'metadata' => ['name_confirmed' => true]]);
         $meter = Meter::create(['client_id' => $client->id, 'meter_number' => 'M-' . uniqid(), 'type' => 'residencial', 'status' => 'active']);

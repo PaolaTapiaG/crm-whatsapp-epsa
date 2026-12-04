@@ -50,7 +50,7 @@ const items = [
   { path: '/admin/operator', label: 'Conversaciones', icon: MessageCircle, end: true },
   { path: '/admin/clients', label: 'Contactos', icon: Users },
   { path: '/admin/ia-monitor', label: 'Automatizaciones', icon: Bot },
-  { path: '/admin/tickets', label: 'Tickets', icon: Ticket },
+  { path: '/admin/tickets', label: 'Expedientes', icon: Ticket },
   { path: '/admin/conversations', label: 'Embudos', icon: GitBranch },
   { path: '/admin/intents', label: 'Respuestas rápidas', icon: Zap },
   { path: '/admin', label: 'Reportes', icon: BarChart3, end: true },

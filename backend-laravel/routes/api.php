@@ -2,10 +2,14 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\WhatsAppController;
+use App\Http\Controllers\Api\V1\AgentDraftController;
+use App\Http\Controllers\Api\V1\KnowledgeArticleController;
+use App\Http\Controllers\Api\V1\WhatsAppVoiceController;
 use App\Http\Controllers\Api\V1\ClientController;
 use App\Http\Controllers\Api\V1\ConversationController;
 use App\Http\Controllers\Api\V1\MessageController;
 use App\Http\Controllers\Api\V1\TicketController;
+use App\Http\Controllers\Api\V1\TicketAttentionController;
 use App\Http\Controllers\Api\V1\IntentController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\OperatorController;
@@ -24,6 +28,7 @@ use Illuminate\Http\Request;
 */
 
 Route::prefix('v1')->group(function () {
+    Route::post('/automations/odeco/reminders', [TicketAttentionController::class, 'reminders'])->middleware('throttle:30,1');
     Route::get('/auth/session', [CrmAuthController::class, 'session'])->middleware('throttle:crm-api');
     Route::post('/auth/login', [CrmAuthController::class, 'login'])->middleware('throttle:5,1');
     Route::post('/auth/logout', [CrmAuthController::class, 'logout'])->middleware(ApiAuthentication::class);
@@ -37,6 +42,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/webhook', [WhatsAppController::class, 'verifyWebhook'])->middleware('throttle:whatsapp-webhook');
         Route::post('/webhook', [WhatsAppController::class, 'webhook'])
             ->middleware([VerifyWhatsAppWebhook::class, 'throttle:whatsapp-webhook']);
+        Route::post('/voice/{turn?}', WhatsAppVoiceController::class)->where('turn', '[1-3]')
+            ->middleware('throttle:whatsapp-webhook');
         Route::post('/send-message', [WhatsAppController::class, 'sendMessage'])->middleware(['throttle:crm-api', ApiAuthentication::class]);
         Route::get('/business-profile', [WhatsAppController::class, 'businessProfile'])->middleware(['throttle:crm-api', ApiAuthentication::class]);
         Route::post('/business-profile', [WhatsAppController::class, 'updateBusinessProfile'])->middleware(['throttle:crm-api', ApiAuthentication::class, RequireCrmAdmin::class, AuditCrmAction::class]);
@@ -44,7 +51,16 @@ Route::prefix('v1')->group(function () {
         Route::get('/quota', [WhatsAppController::class, 'quota'])->middleware(['throttle:crm-api', ApiAuthentication::class]);
     });
 
-    Route::middleware(['throttle:crm-api', ApiAuthentication::class, AuditCrmAction::class])->group(function () {
+    Route::middleware([ApiAuthentication::class, 'throttle:crm-api', AuditCrmAction::class])->group(function () {
+
+    Route::get('drafts', [AgentDraftController::class, 'index']);
+    Route::post('drafts/{draft}/approve', [AgentDraftController::class, 'approve'])->whereNumber('draft');
+    Route::post('drafts/{draft}/discard', [AgentDraftController::class, 'discard'])->whereNumber('draft');
+    Route::middleware(RequireCrmAdmin::class)->group(function () {
+        Route::get('knowledge-articles', [KnowledgeArticleController::class, 'index']);
+        Route::post('knowledge-articles', [KnowledgeArticleController::class, 'store']);
+        Route::patch('knowledge-articles/{article}', [KnowledgeArticleController::class, 'update'])->whereNumber('article');
+    });
     
     // Clientes
     Route::apiResource('clients', ClientController::class)->except('destroy');
@@ -71,6 +87,8 @@ Route::prefix('v1')->group(function () {
     Route::patch('tickets/{id}/status', [TicketController::class, 'updateStatus']);
     Route::patch('tickets/{id}/assign', [TicketController::class, 'assign']);
     Route::post('tickets/{id}/comments', [TicketController::class, 'addComment']);
+    Route::patch('tickets/{ticket}/attention/{step}', [TicketAttentionController::class, 'update'])
+        ->whereNumber('ticket')->whereIn('step', ['review', 'acknowledge', 'continue', 'dispatch', 'resolve', 'communicate', 'close', 'reopen']);
     
     // Intenciones
     Route::apiResource('intents', IntentController::class);
@@ -83,6 +101,7 @@ Route::prefix('v1')->group(function () {
 
     Route::prefix('operator')->group(function () {
         Route::post('/intake', [OfficeIntakeController::class, 'store']);
+        Route::post('/conversation/{conversation}/ticket', [TicketAttentionController::class, 'fromChat'])->whereNumber('conversation');
         Route::get('/pending', [OperatorController::class, 'pending']);
         Route::get('/conversation/{conversationId}/messages', [OperatorController::class, 'messages']);
         Route::post('/conversation/{conversationId}/assign', [OperatorController::class, 'assign']);

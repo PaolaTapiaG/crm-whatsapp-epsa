@@ -35,6 +35,10 @@ export const conversationChannel = (conversation: Conversation): string =>
 export const isManualConversation = (conversation: Conversation): boolean =>
   conversationChannel(conversation) !== 'whatsapp';
 
+export const requiresAttention = (conversation: Conversation): boolean =>
+  ['high', 'urgent'].includes(conversation.priority) &&
+  ['active', 'pending', 'transferred'].includes(conversation.status);
+
 export const channelLabel = (conversation: Conversation): string => ({
   whatsapp: 'WhatsApp', office: 'Oficina', paper: 'Formulario escrito',
   phone: 'Llamada', sms: 'SMS',

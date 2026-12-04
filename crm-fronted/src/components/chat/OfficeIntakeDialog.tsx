@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ClipboardList, X } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Conversation } from '../../lib/constants';
+import { deadlineRules, toBoliviaIso } from '../../lib/attention';
 
 type Source = 'office' | 'paper' | 'phone' | 'sms';
 type CaseType = 'consulta' | 'solicitud' | 'reclamo' | 'emergencia';
@@ -27,6 +28,7 @@ export const OfficeIntakeDialog: React.FC<Props> = ({ onClose, onCreated }) => {
   const [category, setCategory] = useState('consulta');
   const [priority, setPriority] = useState<'low' | 'normal' | 'high' | 'urgent'>('normal');
   const [receivedAt, setReceivedAt] = useState('');
+  const [deadlineRule, setDeadlineRule] = useState<keyof typeof deadlineRules | ''>('');
   const [responseDueAt, setResponseDueAt] = useState('');
   const [paperReference, setPaperReference] = useState('');
   const [sourceReference, setSourceReference] = useState('');
@@ -54,14 +56,15 @@ export const OfficeIntakeDialog: React.FC<Props> = ({ onClose, onCreated }) => {
       const result = await api.createOfficeIntake({
         ...(clientId ? { client_id: clientId } : { name: name.trim(), phone: phone.trim() || undefined }),
         source,
-        ...(receivedAt ? { received_at: new Date(receivedAt).toISOString() } : {}),
+        ...(receivedAt ? { received_at: toBoliviaIso(receivedAt) ?? undefined } : {}),
         ...(source === 'paper' ? { paper_reference: paperReference.trim() } : {}),
         ...(sourceReference.trim() ? { source_reference: sourceReference.trim() } : {}),
         ...(claimNumber.trim() ? { claim_number: claimNumber.trim() } : {}),
         ...(serviceCode.trim() ? { service_code: serviceCode.trim() } : {}),
         ...(address.trim() ? { address: address.trim() } : {}),
         case_type: caseType,
-        ...(responseDueAt ? { response_due_at: new Date(responseDueAt).toISOString() } : {}),
+        ...(caseType === 'reclamo' && deadlineRule ? { deadline_rule: deadlineRule } : {}),
+        ...((caseType === 'reclamo' || caseType === 'emergencia') && responseDueAt ? { response_due_at: toBoliviaIso(responseDueAt) ?? undefined } : {}),
         contact_method: contactMethod,
         subject: subject.trim(), description: description.trim(), category, priority,
       });
@@ -113,7 +116,13 @@ export const OfficeIntakeDialog: React.FC<Props> = ({ onClose, onCreated }) => {
             <label className="text-sm font-medium">Prioridad<select value={priority} onChange={(event) => setPriority(event.target.value as typeof priority)} className={inputClass}><option value="low">Baja</option><option value="normal">Normal</option><option value="high">Alta</option><option value="urgent">Urgente</option></select></label>
             <label className="text-sm font-medium">Comunicar respuesta por<select value={contactMethod} onChange={(event) => setContactMethod(event.target.value as ContactMethod)} className={inputClass}><option value="office">Oficina</option><option value="phone">Llamada</option><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option></select></label>
           </div>
-          {(caseType === 'reclamo' || caseType === 'emergencia') && <label className="block text-sm font-medium">Fecha tentativa de respuesta<input required type="datetime-local" value={responseDueAt} onChange={(event) => setResponseDueAt(event.target.value)} className={inputClass} /><span className="text-xs font-normal text-[var(--color-text-muted)]">La secretaría debe verificar el plazo aplicable y comunicarlo al usuario.</span></label>}
+          {caseType === 'reclamo' && <label className="block text-sm font-medium">Plazo aplicable
+            <select required className={inputClass} value={deadlineRule} onChange={e => setDeadlineRule(e.target.value as keyof typeof deadlineRules)}>
+              <option value="" disabled>Selecciona según el hecho reclamado</option>
+              {Object.entries(deadlineRules).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>}
+          {(caseType === 'reclamo' || caseType === 'emergencia') && <label className="block text-sm font-medium">Fecha tentativa de respuesta (hora de Bolivia)<input type="datetime-local" value={responseDueAt} onChange={(event) => setResponseDueAt(event.target.value)} className={inputClass} /><span className="text-xs font-normal text-[var(--color-text-muted)]">{caseType === 'emergencia' ? 'Si queda en blanco, el CRM fija el seguimiento a 24 horas desde la recepción original.' : 'Si queda en blanco, se calcula el plazo desde la recepción con los feriados configurados. Puedes anticipar el seguimiento.'}</span></label>}
           {caseType === 'emergencia' && <p className="rounded-md border border-[var(--color-warning)] bg-[var(--color-warning)]/10 p-3 text-xs text-[var(--color-text)]">Deriva el reporte de inmediato al área responsable y comunica el número de registro. Guardar el ticket no equivale a despachar una cuadrilla.</p>}
           <p className="text-xs text-[var(--color-text-muted)]">Se asignará un folio y un ticket. Las llamadas y SMS se registran manualmente; este formulario no envía SMS ni realiza llamadas. Si corresponde el procedimiento ODECO, entrega o comunica la constancia y conserva el formulario físico según el proceso aprobado.</p>
           {error && <p role="alert" className="text-sm text-[var(--color-danger)]">{error}</p>}

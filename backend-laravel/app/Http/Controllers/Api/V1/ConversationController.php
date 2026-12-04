@@ -115,6 +115,11 @@ class ConversationController extends Controller
             $conversation->save();
         } elseif ($validated['status'] === 'active') {
             $conversation->ended_at = null;
+            if ($conversation->channel === 'whatsapp' && config('agent.mode') !== 'legacy') {
+                $context = $conversation->context ?? [];
+                $context['operator_required'] = false;
+                $conversation->context = $context;
+            }
             $conversation->save();
         }
 
@@ -130,6 +135,7 @@ class ConversationController extends Controller
     {
         DB::transaction(function () use ($id) {
             $conversation = Conversation::findOrFail($id);
+            abort_if($conversation->tickets()->managedAttention()->exists(), 422, 'La conversación forma parte de un expediente de atención.');
             $conversation->messages()->delete();
             $conversation->tickets()->delete();
             $conversation->delete();

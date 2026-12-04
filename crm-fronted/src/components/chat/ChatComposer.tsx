@@ -5,9 +5,10 @@ interface Props {
   text: string;
   setText: (v: string) => void;
   onSend: () => void;
+  sendingText: boolean;
   onAttachment: (file: File) => void;
   onToggleAttachments: () => void;
-  onOpenInvoice: () => void;
+  onOpenInvoice?: () => void;
   onStartRecording: () => void;
   onStopRecording: () => void;
   recording: boolean;
@@ -17,6 +18,7 @@ export const ChatComposer: React.FC<Props> = ({
   text,
   setText,
   onSend,
+  sendingText,
   onAttachment,
   onToggleAttachments,
   onOpenInvoice,
@@ -41,14 +43,14 @@ export const ChatComposer: React.FC<Props> = ({
           <Plus className="h-4 w-4" />
         </button>
 
-        <button
+        {onOpenInvoice && <button
           type="button"
           onClick={onOpenInvoice}
           title="Editar factura"
           className="mb-1 rounded-full p-2 text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-primary)]"
         >
           <FileText className="h-4 w-4" />
-        </button>
+        </button>}
 
         <input
           ref={fileInputRef}
@@ -68,7 +70,7 @@ export const ChatComposer: React.FC<Props> = ({
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              onSend();
+              if (!sendingText) onSend();
             }
           }}
           placeholder="Escribe un mensaje..."
@@ -90,9 +92,12 @@ export const ChatComposer: React.FC<Props> = ({
         </button>
 
         <button
+          type="button"
           onClick={onSend}
-          title="Enviar"
-          className="mb-1 rounded-full bg-[var(--color-primary)] p-3 text-white shadow-[0_10px_24px_rgba(22,199,102,0.26)]"
+          disabled={sendingText || !text.trim()}
+          aria-label={sendingText ? "Registrando mensaje" : "Enviar mensaje"}
+          title={sendingText ? "Registrando mensaje" : "Enviar"}
+          className="mb-1 rounded-full bg-[var(--color-primary)] p-3 text-white shadow-[0_10px_24px_rgba(22,199,102,0.26)] disabled:opacity-50"
         >
           <Send className="h-4 w-4" />
         </button>

@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Jobs\ProcessMessageJob;
+use App\Models\Message;
+use App\Services\AgentService;
 use App\Services\WhatsAppAPIService;
 use App\Services\WhatsAppQuotaService;
 use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class WhatsAppController extends Controller
 {
@@ -44,8 +47,12 @@ class WhatsAppController extends Controller
     public function webhook(Request $request)
     {
         try {
+            $started = microtime(true);
             $payload = $request->all();
             $directTest = isset($payload['from'], $payload['text']);
+            if ($directTest && !config('whatsapp.development_mode')) {
+                return response()->json(['success' => false], 403);
+            }
             $results = [];
             
             Log::info('Webhook recibido', [
@@ -55,7 +62,12 @@ class WhatsAppController extends Controller
 
             // Extraer mensajes
             $messages = $this->extractMessages($payload);
-            $this->processStatuses(data_get($payload, 'entry.0.changes.0.value.statuses', []));
+            foreach (data_get($payload, 'entry.*.changes.*.value', []) as $value) {
+                $phone = data_get($value, 'metadata.phone_number_id');
+                if (!$phone || (string) $phone === (string) config('whatsapp.phone_number_id')) {
+                    $this->processStatuses($value['statuses'] ?? []);
+                }
+            }
 
             if (empty($messages)) {
                 $value = data_get($payload, 'entry.0.changes.0.value', []);
@@ -85,57 +97,37 @@ class WhatsAppController extends Controller
                     'media_id' => $message['media_id'] ?? null,
                     'media_extension' => $message['media_extension'] ?? 'bin',
                     'caption' => $message['caption'] ?? '',
+                    'received_timestamp' => $message['timestamp'] ?? null,
                 ];
 
                 if (!$directTest) {
-                    $ingested = $this->whatsAppService->ingestIncomingMessage($incomingData);
-                    if (!$ingested['duplicate']) {
-                        ProcessMessageJob::dispatch($incomingData + [
-                            'stored_message_id' => $ingested['message_id'],
-                        ]);
-                        Log::channel('whatsapp')->info('Mensaje guardado y Job creado', [
-                            'conversation_id' => $ingested['conversation_id'],
-                            'message_id' => $ingested['message_id'],
-                        ]);
-                    }
+                    $receipt = $this->whatsAppService->queueIncomingMessage($incomingData);
+                    Log::channel('whatsapp')->info('Mensaje recibido en el CRM', [
+                        'message_id' => $receipt['message_id'],
+                        'queued' => $receipt['queued'],
+                        'webhook_ms' => (int) round((microtime(true) - $started) * 1000),
+                        'meta_event_age_seconds' => isset($message['timestamp'])
+                            ? max(0, now()->timestamp - $message['timestamp']) : null,
+                    ]);
                     $results[] = [
-                        'success' => true,
-                        'queued' => !$ingested['duplicate'],
-                        'duplicate' => $ingested['duplicate'],
-                        'message_id' => $ingested['message_id'],
+                        'success' => true, 'queued' => $receipt['queued'],
+                        'duplicate' => $receipt['duplicate'], 'message_id' => $receipt['message_id'],
                     ];
                     continue;
                 }
 
-                // Los mensajes de prueba directos conservan la respuesta síncrona del simulador.
-                if (!$directTest && isset($message['message_id'])) {
-                    try {
-                        $this->whatsAppAPIService->markAsRead($message['message_id']);
-                    } catch (\Throwable $sendError) {
-                        Log::warning('No se pudo marcar como leido; se continua el procesamiento', [
-                            'message_id' => $message['message_id'],
-                            'error' => $sendError->getMessage(),
-                        ]);
-                    }
+                $mode = config('agent.mode');
+                if ($mode !== 'legacy') {
+                    $ingested = $this->whatsAppService->ingestIncomingMessage($incomingData);
+                    $stored = Message::find($ingested['message_id']);
+                    $draft = $stored && in_array($mode, ['supervised', 'autonomous'], true)
+                        ? app(AgentService::class)->process($stored, 'supervised')
+                        : null;
+                    $results[] = ['success' => true, 'response' => $draft?->body, 'draft_id' => $draft?->id];
+                    continue;
                 }
 
-                // Procesar con IA
                 $result = $this->whatsAppService->processIncomingMessage($incomingData);
-
-                if (!empty($message['media_id'])) {
-                    $mediaUrl = $this->whatsAppAPIService->downloadIncomingMedia($message['media_id'], $message['media_extension'] ?? 'bin');
-                    $conversation = \App\Models\Conversation::where('session_id', 'wa-' . $message['from'])->latest()->first();
-                    if ($conversation) {
-                        $stored = $conversation->messages()->where('sender', 'user')->latest()->first();
-                        $metadata = $stored?->metadata ?? [];
-                        $metadata['kind'] = 'payment_proof';
-                        $metadata['media_url'] = $mediaUrl;
-                        $proofText = $message['caption'] ?: 'Comprobante recibido';
-                        $stored?->update(['metadata' => $metadata, 'text' => $proofText, 'content' => $proofText]);
-                    }
-                    $result['response'] = 'Su pago esta en revision por el operador, espere unos minutos antes de recibir su factura.';
-                }
-
                 Log::info('🤖 Respuesta generada', [
                     'intent' => $result['analysis']['intent'] ?? 'desconocido',
                     'response' => $result['response'] ?? 'sin respuesta',
@@ -206,6 +198,11 @@ class WhatsAppController extends Controller
 
                 foreach ($entry['changes'] as $change) {
                     $value = $change['value'] ?? [];
+                    $phoneId = (string) config('whatsapp.phone_number_id');
+                    if ($phoneId !== '' && isset($value['metadata']['phone_number_id'])
+                        && (string) $value['metadata']['phone_number_id'] !== $phoneId) {
+                        continue;
+                    }
                     
                     // Obtener mensajes
                     $messageList = $value['messages'] ?? [];
@@ -235,9 +232,17 @@ class WhatsAppController extends Controller
                                 break;
                         }
 
-                        $mediaId = $message['image']['id'] ?? $message['document']['id'] ?? null;
+                        $media = $message[$type] ?? [];
+                        $mediaId = in_array($type, ['image', 'document', 'audio'], true) ? ($media['id'] ?? null) : null;
+                        if ($type === 'audio' && config('agent.mode') === 'legacy' && config('crm.collections_enabled')) {
+                            continue;
+                        }
                         if ($mediaId && $text === '') {
-                            $text = $message['image']['caption'] ?? $message['document']['caption'] ?? 'Comprobante recibido';
+                            $text = $media['caption'] ?? match ($type) {
+                                'audio' => 'Nota de voz recibida',
+                                'image' => 'Imagen recibida',
+                                default => 'Documento recibido',
+                            };
                         }
 
                         // Obtener nombre del contacto
@@ -249,7 +254,7 @@ class WhatsAppController extends Controller
                             }
                         }
 
-                        if ($from && ($text || $mediaId)) {
+                        if ($from && $messageId && ($text !== '' || $mediaId)) {
                             $messages[] = [
                                 'from' => $from,
                                 'message_id' => $messageId,
@@ -258,7 +263,9 @@ class WhatsAppController extends Controller
                                 'name' => $name,
                                 'media_id' => $mediaId,
                                 'media_extension' => isset($message['image']) ? 'jpg' : (isset($message['document']) ? 'pdf' : 'bin'),
-                                'caption' => $message['image']['caption'] ?? $message['document']['caption'] ?? '',
+                                'caption' => $media['caption'] ?? '',
+                                'timestamp' => isset($message['timestamp']) && ctype_digit((string) $message['timestamp'])
+                                    ? min((int) $message['timestamp'], now()->timestamp) : now()->timestamp,
                             ];
                         }
                     }
@@ -273,22 +280,38 @@ class WhatsAppController extends Controller
 
     private function processStatuses(array $statuses): void
     {
+        $progress = ['queued' => 0, 'sending' => 0, 'uncertain' => 0, 'accepted' => 0,
+            'sent' => 1, 'failed' => 2, 'delivered' => 3, 'read' => 4, 'played' => 5];
         foreach ($statuses as $status) {
             $messageId = $status['id'] ?? null;
-            if (!$messageId) {
+            $state = $status['status'] ?? null;
+            if (!$messageId || !in_array($state, ['sent', 'failed', 'delivered', 'read', 'played'], true)) {
                 continue;
             }
 
-            $message = \App\Models\Message::where('whatsapp_message_id', $messageId)->first();
-            if (!$message) {
-                continue;
-            }
-
-            $metadata = $message->metadata ?? [];
-            $metadata['delivery_status'] = $status['status'] ?? 'unknown';
-            $metadata['delivery_timestamp'] = $status['timestamp'] ?? null;
-            $metadata['delivery_errors'] = $status['errors'] ?? null;
-            $message->update(['metadata' => $metadata]);
+            DB::transaction(function () use ($status, $messageId, $state, $progress): void {
+                $message = Message::where('whatsapp_message_id', $messageId)->lockForUpdate()->first();
+                $reference = $status['biz_opaque_callback_data'] ?? null;
+                if (!$message && is_string($reference) && Str::isUuid($reference)) {
+                    $message = Message::where('outbound_request_id', $reference)->whereNull('whatsapp_message_id')
+                        ->lockForUpdate()->first();
+                }
+                if (!$message) {
+                    return;
+                }
+                $metadata = $message->metadata ?? [];
+                if ($progress[$state] < ($progress[$metadata['delivery_status'] ?? ''] ?? 0)) {
+                    return;
+                }
+                $message->update([
+                    'whatsapp_message_id' => $messageId,
+                    'metadata' => array_replace($metadata, [
+                        'delivery_status' => $state,
+                        'delivery_timestamp' => $status['timestamp'] ?? null,
+                        'delivery_errors' => $status['errors'] ?? null,
+                    ]),
+                ]);
+            });
         }
     }
 
@@ -303,8 +326,9 @@ class WhatsAppController extends Controller
             'type' => 'nullable|string|in:text,menu,payment_menu,problems_menu',
         ]);
 
+        $type = $validated['type'] ?? 'text';
+        abort_if($type === 'payment_menu' && !config('crm.collections_enabled'), 403);
         try {
-            $type = $validated['type'] ?? 'text';
             $result = null;
 
             switch ($type) {
@@ -343,6 +367,9 @@ class WhatsAppController extends Controller
      */
     public function status()
     {
+        $agentMode = config('agent.mode');
+        $usingAgent = in_array($agentMode, ['supervised', 'autonomous'], true);
+        $legacyProvider = env('AI_PROVIDER', 'groq');
         return response()->json([
             'success' => true,
             'data' => [
@@ -351,11 +378,14 @@ class WhatsAppController extends Controller
                 'phone_number_id' => config('whatsapp.phone_number_id') ? 'configured' : 'not_configured',
                 'access_token' => config('whatsapp.access_token') ? 'configured' : 'not_configured',
                 'webhook_configured' => config('whatsapp.verify_token') ? true : false,
-                'ia_enabled' => filter_var(env('IA_ENABLED', false), FILTER_VALIDATE_BOOL),
-                'ia_provider' => env('AI_PROVIDER', 'groq'),
-                'ia_model' => env('AI_PROVIDER') === 'groq'
-                    ? env('GROQ_MODEL', 'llama-3.1-8b-instant')
-                    : env('OLLAMA_MODEL', 'qwen3:8b'),
+                'agent_mode' => $agentMode,
+                'ia_enabled' => $agentMode === 'legacy'
+                    ? filter_var(env('IA_ENABLED', false), FILTER_VALIDATE_BOOL)
+                    : $usingAgent && AgentService::inferenceConfigured(),
+                'ia_provider' => $usingAgent ? (filled(config('agent.inference_url')) ? 'fastapi' : 'groq') : $legacyProvider,
+                'ia_model' => $usingAgent ? config('agent.text_model') : (
+                    $legacyProvider === 'groq' ? env('GROQ_MODEL', 'llama-3.1-8b-instant') : env('OLLAMA_MODEL', 'qwen3:8b')
+                ),
             ]
         ]);
     }
@@ -365,6 +395,7 @@ class WhatsAppController extends Controller
         return response()->json([
             'success' => true,
             'data' => $quota->usage() + [
+                'collections_enabled' => (bool) config('crm.collections_enabled'),
                 'emergency_plan' => [
                     'block_auto_responses' => true,
                     'transfer_to_human' => true,

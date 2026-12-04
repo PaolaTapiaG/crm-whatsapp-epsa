@@ -5,6 +5,8 @@ namespace App\Jobs;
 use App\Exceptions\WhatsAppQuotaExceededException;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Services\AgentDraftDelivery;
+use App\Services\AgentService;
 use App\Services\WhatsAppAPIService;
 use App\Services\WhatsAppService;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -35,7 +37,7 @@ class ProcessMessageJob implements ShouldQueue
     {
         $key = $this->payload['message_id'] ?? $this->payload['from'] ?? uniqid('message-', true);
 
-        return [new WithoutOverlapping('whatsapp-message:' . $key)];
+        return [(new WithoutOverlapping('whatsapp-message:' . $key))->releaseAfter(10)->expireAfter(120)];
     }
 
     /**
@@ -44,18 +46,31 @@ class ProcessMessageJob implements ShouldQueue
     public function handle(WhatsAppService $whatsApp, WhatsAppAPIService $whatsAppApi): void
     {
         $messageId = $this->payload['message_id'] ?? null;
-        if ($messageId) {
-            try {
-                $whatsAppApi->markAsRead($messageId);
-            } catch (\Throwable $exception) {
-                if (!$this->isPermanentClientError($exception)) {
-                    throw $exception;
+        $mode = (string) config('agent.mode');
+        if ($mode !== 'legacy') {
+            if (in_array($mode, ['supervised', 'autonomous'], true) && !empty($this->payload['stored_message_id'])) {
+                $message = Message::find($this->payload['stored_message_id']);
+                if ($message) {
+                    $draft = app(AgentService::class)->process($message, $mode);
+                    if ($draft && $mode === 'autonomous') {
+                        app(AgentDraftDelivery::class)->deliver($draft);
+                    }
                 }
-                Log::channel('whatsapp')->warning('Meta rechazó marcar el mensaje como leído', [
-                    'message_id' => $messageId,
-                    'error' => $exception->getMessage(),
-                ]);
             }
+            return;
+        }
+
+        if (!empty($this->payload['media_id']) && !config('crm.collections_enabled')) {
+            $stored = Message::find($this->payload['stored_message_id'] ?? null);
+            if (!$stored) {
+                return;
+            }
+            $chat = $stored->conversation;
+            $chat->update([
+                'status' => 'transferred',
+                'context' => array_replace($chat->context ?? [], ['operator_required' => true, 'waiting_for' => null]),
+            ]);
+            return;
         }
 
         $result = $whatsApp->processIncomingMessage($this->payload);
@@ -89,8 +104,7 @@ class ProcessMessageJob implements ShouldQueue
                 }
                 throw $exception;
             }
-            $conversation = \App\Models\Conversation::where('session_id', 'wa-' . $this->payload['from'])->latest()->first();
-            $stored = $conversation?->messages()->where('sender', 'user')->latest()->first();
+            $stored = Message::find($this->payload['stored_message_id'] ?? 0);
             if ($stored) {
                 $metadata = $stored->metadata ?? [];
                 $metadata['kind'] = 'payment_proof';
@@ -117,6 +131,17 @@ class ProcessMessageJob implements ShouldQueue
                     return;
                 }
                 throw $exception;
+            }
+        }
+
+        if ($messageId) {
+            try {
+                $whatsAppApi->markAsRead($messageId, retry: false);
+            } catch (\Throwable $exception) {
+                Log::channel('whatsapp')->warning('No se pudo confirmar la lectura en Meta', [
+                    'message_id' => $messageId,
+                    'status' => $exception->getCode(),
+                ]);
             }
         }
     }

@@ -1,20 +1,23 @@
 
-import React, { useEffect } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import ChatPage from './pages/ChatPage';
 import AdminPage from './pages/AdminPage';
-import { ClientsPage, ConversationsPage, TicketsPage } from './pages/AdminResourcePages';
+import { ClientsPage, ConversationsPage } from './pages/AdminResourcePages';
 import IaMonitorPage from './pages/IaMonitorPage';
 import SettingsPage from './pages/SettingsPage';
 import ConversationDetailPage from './pages/ConversationDetailPage';
 import IntentManagementPage from './pages/IntentManagementPage';
 import OperatorChatPage from './pages/OperatorChatPage';
-import ProfilePage from './pages/ProfilePage';
 import { useChatStore } from './store/chatStore';
 import { api } from './services/api';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import LoginPage from './pages/LoginPage';
+
+const ServiceDeskPage = lazy(() => import('./pages/ServiceDeskPage').then((module) => ({ default: module.ServiceDeskPage })));
+const AttentionTicketPage = lazy(() => import('./pages/ServiceDeskPage').then((module) => ({ default: module.AttentionTicketPage })));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 
 const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { status, enabled, user, refresh } = useAuth();
@@ -52,6 +55,7 @@ const App: React.FC = () => {
       <AuthProvider>
       <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AuthGate>
+        <Suspense fallback={<div className="p-6 text-[var(--color-text)]">Cargando…</div>}>
         <Routes>
           <Route path="/" element={<Navigate to="/admin/operator" replace />} />
           <Route path="/chat-preview" element={<ChatPage />} />
@@ -59,13 +63,15 @@ const App: React.FC = () => {
           <Route path="/admin/conversations" element={<ConversationsPage />} />
           <Route path="/admin/conversations/:id" element={<ConversationDetailPage />} />
           <Route path="/admin/clients" element={<ClientsPage />} />
-          <Route path="/admin/tickets" element={<TicketsPage />} />
+          <Route path="/admin/tickets" element={<ServiceDeskPage />} />
+          <Route path="/admin/tickets/:id" element={<AttentionTicketPage />} />
           <Route path="/admin/ia-monitor" element={<IaMonitorPage />} />
           <Route path="/admin/intents" element={<IntentManagementPage />} />
           <Route path="/admin/settings" element={<AdminSettingsRoute />} />
           <Route path="/admin/operator" element={<OperatorChatPage />} />
           <Route path="/admin/profile" element={<AdminProfileRoute />} />
         </Routes>
+        </Suspense>
         </AuthGate>
       </Router>
       </AuthProvider>

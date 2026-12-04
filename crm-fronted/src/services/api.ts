@@ -3,7 +3,8 @@ import axios from 'axios';
 import { ApiResponse, DashboardIaStatus, DashboardIntent, DashboardMessage, DashboardStats, HealthStatus } from '../types';
 import { API_BASE_URL } from '../config/api';
 import type { CrmUser } from '../types/auth';
-import type { Conversation } from '../lib/constants';
+import type { Conversation, Message } from '../lib/constants';
+import type { AttentionAction, AttentionTicket } from '../lib/attention';
 
 const V1_URL = API_BASE_URL;
 axios.defaults.timeout = 30000;
@@ -25,7 +26,54 @@ async function requestWithRetry<T>(request: () => Promise<T>, attempts = 3): Pro
   throw lastError;
 }
 
+async function privateGet<T>(path: string, etag?: string, signal?: AbortSignal) {
+  const response = await axios.get(`${V1_URL}/${path}`, {
+    timeout: 8000,
+    signal,
+    headers: etag ? { 'If-None-Match': etag } : undefined,
+    validateStatus: (status) => status === 200 || status === 304,
+  });
+  if (response.status === 304) return null;
+
+  return {
+    etag: typeof response.headers.etag === 'string' ? response.headers.etag : undefined,
+    data: Array.isArray(response.data?.data) ? response.data.data as T[] : [],
+  };
+}
+
+export interface AgentDraft {
+  id: number;
+  body: string;
+  status: 'pending' | 'sending' | 'sent' | 'discarded' | 'uncertain';
+  reason: string | null;
+  updated_at: string;
+}
+
 export const api = {
+  async getAttentionTickets(params: Record<string, number | string>): Promise<{ data: AttentionTicket[]; current_page: number; last_page: number; total: number }> {
+    return (await axios.get(`${V1_URL}/tickets`, { params })).data.data;
+  },
+
+  async getAttentionTicket(id: number): Promise<AttentionTicket> {
+    return (await axios.get(`${V1_URL}/tickets/${id}`)).data.data;
+  },
+
+  async updateTicketAttention(id: number, action: AttentionAction, fields: Record<string, string | boolean | null>): Promise<AttentionTicket> {
+    return (await axios.patch(`${V1_URL}/tickets/${id}/attention/${action}`, fields)).data.data;
+  },
+
+  async createTicketFromChat(id: number, fields: { subject: string; description: string; received_at: string | null }): Promise<AttentionTicket> {
+    return (await axios.post(`${V1_URL}/operator/conversation/${id}/ticket`, fields)).data.data;
+  },
+
+  async getAgentDrafts(conversationId: number): Promise<AgentDraft[]> {
+    const response = await axios.get(`${V1_URL}/drafts`, { params: { conversation_id: conversationId } });
+    return response.data.data;
+  },
+
+  async resolveAgentDraft(id: number, approve: boolean, text?: string) {
+    return axios.post(`${V1_URL}/drafts/${id}/${approve ? 'approve' : 'discard'}`, text === undefined ? {} : { text });
+  },
   async createOfficeIntake(input: {
     client_id?: number;
     name?: string;
@@ -38,6 +86,7 @@ export const api = {
     service_code?: string;
     address?: string;
     case_type: 'consulta' | 'solicitud' | 'reclamo' | 'emergencia';
+    deadline_rule?: 'interruption' | 'ordinary';
     response_due_at?: string;
     contact_method: 'office' | 'phone' | 'sms' | 'whatsapp';
     subject: string;
@@ -192,22 +241,17 @@ export const api = {
     return response.data;
   },
 
-  async getOperatorConversations() {
-    const response = await requestWithRetry(() => axios.get(`${V1_URL}/operator/pending`));
-    return Array.isArray(response.data?.data) ? response.data.data : [];
+  async getOperatorConversations(etag?: string) {
+    return privateGet<Conversation>('operator/pending', etag);
   },
 
-  async getOperatorMessages(id: string) {
-    const response = await requestWithRetry(() => axios.get(`${V1_URL}/operator/conversation/${id}/messages`));
-    return {
-      ...response.data,
-      data: Array.isArray(response.data?.data) ? response.data.data : [],
-    };
+  async getOperatorMessages(id: number, etag?: string, signal?: AbortSignal) {
+    return privateGet<Message>(`operator/conversation/${id}/messages`, etag, signal);
   },
 
-  async sendOperatorMessage(payload: { to: string; text: string; conversation_id: number }) {
-    const response = await axios.post(`${V1_URL}/operator/send-message`, payload);
-    return response.data;
+  async sendOperatorMessage(payload: { text: string; conversation_id: number; request_id: string }): Promise<Message> {
+    const response = await axios.post(`${V1_URL}/operator/send-message`, payload, { timeout: 12000 });
+    return response.data.data;
   },
 
   async addInternalNote(conversationId: number, text: string) {

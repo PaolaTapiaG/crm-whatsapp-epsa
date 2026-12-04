@@ -48,12 +48,18 @@ export interface Message {
     kind?: string;
     media_url?: string;
     media_id?: string;
-    media_type?: 'image' | 'document';
+    media_type?: 'image' | 'document' | 'audio';
     filename?: string;
     payment_status?: string;
     path?: string;
+    transcript?: string;
+    image_description?: string;
+    voice_reply?: string;
+    delivery_status?: string;
+    delivery_reason?: string;
   };
   created_at: string;
+  updated_at?: string;
 }
 
 export interface SidebarCounts {

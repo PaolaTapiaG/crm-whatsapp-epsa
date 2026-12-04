@@ -8,8 +8,8 @@ return [
         explode(',', (string) env('CORS_ALLOWED_ORIGINS', 'http://localhost:5173'))
     ))),
     'allowed_origins_patterns' => [],
-    'allowed_headers' => ['Accept', 'Authorization', 'Content-Type', 'Origin', 'X-Requested-With', 'X-Hub-Signature-256'],
-    'exposed_headers' => ['Authorization'],
+    'allowed_headers' => ['Accept', 'Authorization', 'Content-Type', 'If-None-Match', 'Origin', 'X-Requested-With', 'X-Hub-Signature-256'],
+    'exposed_headers' => ['Authorization', 'ETag'],
     'max_age' => 86400,
     'supports_credentials' => false,
 ];

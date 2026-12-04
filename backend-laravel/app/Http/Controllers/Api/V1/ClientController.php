@@ -115,6 +115,7 @@ class ClientController extends Controller
     public function destroy($id)
     {
         $client = Client::findOrFail($id);
+        abort_if($client->tickets()->managedAttention()->exists(), 422, 'El contacto está vinculado a un expediente de atención.');
         $client->delete();
 
         return response()->json([

@@ -1,0 +1,56 @@
+{
+  "name": "EPSA El Portillo · Plazos ODECO y derivaciones de emergencia",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 5 }] }
+      },
+      "id": "304777eb-4e6e-4576-9cff-495c8bb319c2",
+      "name": "Cada cinco minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {},
+      "id": "3465e6be-62f0-4c83-b58d-b966c4b94bb9",
+      "name": "Prueba manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://crm-whatsapp-epsa.onrender.com/api/v1/automations/odeco/reminders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Accept", "value": "application/json" }] },
+        "options": { "timeout": 30000 }
+      },
+      "id": "78fbbc2d-147c-4d6d-9abf-97888552a2b1",
+      "name": "Registrar alertas en el CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [280, 80],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    }
+  ],
+  "connections": {
+    "Cada cinco minutos": {
+      "main": [[{ "node": "Registrar alertas en el CRM", "type": "main", "index": 0 }]]
+    },
+    "Prueba manual": {
+      "main": [[{ "node": "Registrar alertas en el CRM", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/La_Paz",
+    "saveDataSuccessExecution": "none"
+  }
+}

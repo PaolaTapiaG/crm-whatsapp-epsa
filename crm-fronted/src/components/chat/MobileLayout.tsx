@@ -1,5 +1,6 @@
 // src/components/chat/MobileLayout.tsx
 import React, { useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { Bell, Menu, Paperclip, Phone, Plus, Search, Send } from 'lucide-react';
 import type {
   ChatFilter,
@@ -11,7 +12,8 @@ import type {
 } from '../../lib/constants';
 import { ConversationItem } from './ConversationItem';
 import { MessageBubble } from './MessageBubble';
-import { channelLabel, isManualConversation, phoneHref } from '../../lib/format';
+import { AgentDraftPanel } from './AgentDraftPanel';
+import { channelLabel, conversationChannel, isManualConversation, phoneHref } from '../../lib/format';
 
 interface Props {
   mobileView: MobileView;
@@ -20,9 +22,12 @@ interface Props {
   filteredConversations: Conversation[];
   onSelect: (c: Conversation) => void;
   messages: Message[];
+  syncError: boolean;
+  onDraftSent?: () => void;
   text: string;
   setText: (v: string) => void;
   onSend: () => void;
+  sendingText: boolean;
   onAttachment: (file: File) => void;
   query: string;
   setQuery: (v: string) => void;
@@ -66,6 +71,7 @@ export const MobileLayout: React.FC<Props> = (props) => {
     text,
     setText,
     onSend,
+    sendingText,
     onAttachment,
     query,
     setQuery,
@@ -260,6 +266,7 @@ export const MobileLayout: React.FC<Props> = (props) => {
               backgroundSize: '22px 22px',
             }}
           >
+            {props.syncError && <p className="mb-2 text-xs" role="status">Actualización interrumpida. Reintentando…</p>}
             {visibleMessages.map((message) => (
               <div key={message.id} className="mb-3">
                 <MessageBubble message={message} />
@@ -272,7 +279,12 @@ export const MobileLayout: React.FC<Props> = (props) => {
             )}
           </div>
 
+          {!isManualConversation(active) && <AgentDraftPanel
+            key={active.id} conversationId={active.id} onSent={props.onDraftSent}
+          />}
           <div className="border-t border-[var(--color-border)] bg-[var(--color-surface)] p-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
+            <Link className="mb-2 inline-block text-xs font-semibold text-[var(--color-primary)] underline"
+              to={`/admin/tickets?conversation_id=${active.id}&channel=${conversationChannel(active)}`}>Expedientes de esta conversación</Link>
             <div className="flex items-end gap-2">
               {!isManualConversation(active) && (
               <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)]">
@@ -295,7 +307,7 @@ export const MobileLayout: React.FC<Props> = (props) => {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    if (isManualConversation(active)) onInternalNote(text); else onSend();
+                    if (isManualConversation(active)) onInternalNote(text); else if (!sendingText) onSend();
                   }
                 }}
                 rows={1}
@@ -305,7 +317,8 @@ export const MobileLayout: React.FC<Props> = (props) => {
               <button
                 type="button"
                 onClick={isManualConversation(active) ? () => onInternalNote(text) : onSend}
-                aria-label={isManualConversation(active) ? 'Guardar nota' : 'Enviar mensaje'}
+                disabled={!text.trim() || (!isManualConversation(active) && sendingText)}
+                aria-label={isManualConversation(active) ? 'Guardar nota' : sendingText ? 'Registrando mensaje' : 'Enviar mensaje'}
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] text-white"
               >
                 <Send className="h-5 w-5" />

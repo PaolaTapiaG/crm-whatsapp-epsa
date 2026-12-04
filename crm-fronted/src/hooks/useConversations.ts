@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { conversationActivityTime, mockConversations, type Conversation } from '../lib/constants';
+import { requiresAttention } from '../lib/format';
 
 interface UseConversationsOptions {
   onNewMessage?: (conversation: Conversation) => void;
@@ -12,11 +13,12 @@ const fallbackConversations = demoDataEnabled ? mockConversations : [];
 
 export const useConversations = ({
   onNewMessage,
-  pollMs = 8000,
+  pollMs = 4000,
 }: UseConversationsOptions = {}) => {
   const [conversations, setConversations] = useState<Conversation[]>(fallbackConversations);
   const [active, setActive] = useState<Conversation | null>(fallbackConversations[0] ?? null);
   const loadingRef = useRef(false);
+  const etag = useRef<string>();
   const latestInboundRef = useRef<Map<number, number> | null>(null);
   const onNewMessageRef = useRef(onNewMessage);
   onNewMessageRef.current = onNewMessage;
@@ -26,7 +28,10 @@ export const useConversations = ({
     loadingRef.current = true;
 
     try {
-      const next = await api.getOperatorConversations();
+      const response = await api.getOperatorConversations(etag.current);
+      if (!response) return;
+      etag.current = response.etag;
+      const next = response.data;
 
       const seen = new Map<number, number>();
       next.forEach((conversation: Conversation) => {
@@ -57,16 +62,19 @@ export const useConversations = ({
   }, []);
 
   useEffect(() => {
-    load();
-    const timer = window.setInterval(load, pollMs);
-    return () => window.clearInterval(timer);
+    const sync = () => { if (!document.hidden) void load(); };
+    sync();
+    const timer = window.setInterval(sync, pollMs);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+    };
   }, [load, pollMs]);
 
   const counts = useMemo(() => {
     const pending = conversations.filter((c) => ['pending', 'transferred'].includes(c.status)).length;
-    const attention = conversations.filter(
-      (c) => c.status === 'active' && c.priority === 'high'
-    ).length;
+    const attention = conversations.filter(requiresAttention).length;
     const active = conversations.filter((c) => c.status === 'active').length;
     const closed = conversations.filter((c) =>
       ['closed', 'finished'].includes(c.status)

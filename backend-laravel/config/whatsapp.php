@@ -22,6 +22,8 @@ return [
     'default_language' => 'es',
     'max_message_length' => 4096,
     'typing_indicator' => true,
+    'outbound_queue' => env('WHATSAPP_OUTBOUND_QUEUE', 'whatsapp'),
+    'outbound_connection' => env('WHATSAPP_OUTBOUND_CONNECTION', env('QUEUE_CONNECTION', 'database')),
     
     /*
     |--------------------------------------------------------------------------

@@ -29,12 +29,14 @@ class Ticket extends Model
         'metadata',
         'resolved_at',
         'closed_at',
+        'attention_due_at',
     ];
 
     protected $casts = [
         'metadata' => 'array',
         'resolved_at' => 'datetime',
         'closed_at' => 'datetime',
+        'attention_due_at' => 'datetime',
         'sla_hours' => 'integer',
     ];
 
@@ -67,5 +69,12 @@ class Ticket extends Model
     public function scopeOpen($query)
     {
         return $query->whereIn('status', ['open', 'assigned', 'in_progress']);
+    }
+
+    public function scopeManagedAttention($query)
+    {
+        return $query->where(fn ($managed) => $managed
+            ->whereIn('metadata->case_type', ['reclamo', 'emergencia'])
+            ->orWhereNotNull('metadata->attention->reviewed_at'));
     }
 }

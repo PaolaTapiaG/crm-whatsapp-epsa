@@ -6,6 +6,18 @@ interface Props {
   message: Message;
 }
 
+const deliveryLabels: Record<string, string> = {
+  queued: 'En cola',
+  sending: 'Enviando',
+  accepted: 'Aceptado por WhatsApp',
+  sent: 'Enviado',
+  delivered: 'Entregado',
+  read: 'Leído',
+  played: 'Reproducido',
+  failed: 'Envío rechazado',
+  uncertain: 'Envío sin confirmar',
+};
+
 export const MessageBubble: React.FC<Props> = ({ message }) => {
   const [mediaUrl, setMediaUrl] = useState('');
   useEffect(() => {
@@ -26,6 +38,12 @@ export const MessageBubble: React.FC<Props> = ({ message }) => {
 
   const isInternal = Boolean(message.internal);
   const outbound = !isInternal && ['human', 'bot'].includes(message.sender);
+  const age = Date.now() - Date.parse(message.updated_at || message.created_at);
+  const status = message.metadata?.delivery_status;
+  const delivery = status === 'queued' && age > 60_000 ? 'En cola · pendiente del servicio de envío'
+    : status === 'sending' && age > 60_000 ? deliveryLabels.uncertain
+    : message.metadata?.delivery_reason === 'quota_blocked' ? 'Bloqueado por la cuota de WhatsApp'
+    : status ? deliveryLabels[status] : undefined;
 
   const role = isInternal
     ? 'Nota interna'
@@ -56,7 +74,20 @@ export const MessageBubble: React.FC<Props> = ({ message }) => {
         {mediaUrl && message.metadata?.media_type === 'document' && (
           <a href={mediaUrl} target="_blank" rel="noreferrer" className="mt-2 block text-sm font-semibold underline">Abrir {message.metadata?.filename || 'documento'}</a>
         )}
+        {mediaUrl && message.metadata?.media_type === 'audio' && (
+          <audio aria-label="Nota de voz" controls src={mediaUrl} className="mt-2 max-w-full" />
+        )}
+        {message.metadata?.transcript && (
+          <p className="mt-2 whitespace-pre-wrap text-sm"><strong>Transcripción</strong><br />{message.metadata.transcript}</p>
+        )}
+        {message.metadata?.image_description && (
+          <p className="mt-2 whitespace-pre-wrap text-sm"><strong>Descripción de la imagen</strong><br />{message.metadata.image_description}</p>
+        )}
+        {message.metadata?.voice_reply && (
+          <p className="mt-2 whitespace-pre-wrap text-sm"><strong>Respuesta durante la llamada</strong><br />{message.metadata.voice_reply}</p>
+        )}
         <div className={`mt-2 text-right text-[10px] ${outbound ? 'text-white/75' : 'text-[var(--color-text-muted)]'}`}>
+          {outbound && delivery && <span className="mr-2" role="status">{delivery}</span>}
           {new Date(message.created_at).toLocaleString('es-BO', {
             hour: '2-digit',
             minute: '2-digit',

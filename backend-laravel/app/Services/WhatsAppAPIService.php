@@ -25,12 +25,12 @@ class WhatsAppAPIService
         $this->accessToken = (string) config('whatsapp.access_token');
     }
 
-    public function sendTextMessage(string $to, string $text): array
+    public function sendTextMessage(string $to, string $text, bool $retry = true, ?string $reference = null): array
     {
         return $this->send($to, [
             'type' => 'text',
             'text' => ['preview_url' => false, 'body' => $text],
-        ]);
+        ] + ($reference === null ? [] : ['biz_opaque_callback_data' => $reference]), retry: $retry);
     }
 
     public function sendImage(string $to, UploadedFile $file): array
@@ -57,14 +57,22 @@ class WhatsAppAPIService
 
     public function getMedia(string $mediaId): array
     {
+        if (!ctype_digit($mediaId)) {
+            throw new \InvalidArgumentException('Identificador de archivo de WhatsApp inválido.');
+        }
         $media = Http::connectTimeout(2)->timeout(10)->withToken($this->accessToken)
-            ->get("{$this->apiUrl}/{$mediaId}");
+            ->get("{$this->apiUrl}/{$mediaId}", ['phone_number_id' => $this->phoneNumberId]);
         if ($media->failed() || !$media->json('url')) {
             throw new \RuntimeException('No se pudo consultar el archivo de WhatsApp.');
         }
-        $binary = Http::connectTimeout(2)->timeout(20)->withToken($this->accessToken)
-            ->get($media->json('url'));
-        if ($binary->failed()) {
+        $url = $media->json('url');
+        $host = parse_url($url, PHP_URL_HOST);
+        if (parse_url($url, PHP_URL_SCHEME) !== 'https' || !is_string($host)
+            || !preg_match('/(^|\.)(facebook\.com|fbsbx\.com|fbcdn\.net|whatsapp\.net)$/i', $host)) {
+            throw new \RuntimeException('El enlace de descarga de WhatsApp es inválido.');
+        }
+        $binary = Http::connectTimeout(2)->timeout(20)->withoutRedirecting()->withToken($this->accessToken)->get($url);
+        if (!$binary->successful()) {
             throw new \RuntimeException('No se pudo descargar el archivo de WhatsApp.');
         }
         return ['body' => $binary->body(), 'mime' => $media->json('mime_type') ?: 'application/octet-stream'];
@@ -241,7 +249,7 @@ class WhatsAppAPIService
 
         return $this->sendInteractiveMenu($to, "{$greeting}. Bienvenido al servicio de agua. ¿En qué puedo ayudarte?", [
             $this->button('menu_saldo', 'Consultar saldo'),
-            $this->button('menu_pagar', 'Pagar deuda'),
+            config('crm.collections_enabled') ? $this->button('menu_pagar', 'Pagar deuda') : $this->button('problema_agua', 'Reportar problema'),
             $this->button('menu_horarios', 'Horarios'),
         ]);
     }
@@ -293,15 +301,15 @@ class WhatsAppAPIService
         })->filter(fn (array $message) => filled($message['from']) && filled($message['text']))->values()->all();
     }
 
-    public function markAsRead(string $messageId): array
+    public function markAsRead(string $messageId, bool $retry = true): array
     {
         return $this->send('', [
             'status' => 'read',
             'message_id' => $messageId,
-        ], false);
+        ], false, $retry);
     }
 
-    private function send(string $to, array $payload, bool $includeRecipient = true): array
+    private function send(string $to, array $payload, bool $includeRecipient = true, bool $retry = true): array
     {
         if ($this->phoneNumberId === '' || $this->accessToken === '') {
             if ((bool) config('whatsapp.development_mode')) {
@@ -331,11 +339,12 @@ class WhatsAppAPIService
             $payload = ['messaging_product' => 'whatsapp'] + $payload;
         }
 
-        $response = $this->requestWithRetry(fn () => Http::connectTimeout(2)
+        $request = fn () => Http::connectTimeout(2)
             ->timeout(4)
             ->withToken($this->accessToken)
             ->acceptJson()
-            ->post("{$this->apiUrl}/{$this->phoneNumberId}/messages", $payload));
+            ->post("{$this->apiUrl}/{$this->phoneNumberId}/messages", $payload);
+        $response = $retry ? $this->requestWithRetry($request) : $request();
 
         if ($response->failed()) {
             Log::channel('whatsapp')->error('WhatsApp Cloud API error', [

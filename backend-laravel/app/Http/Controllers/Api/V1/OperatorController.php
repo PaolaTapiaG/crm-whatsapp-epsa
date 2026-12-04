@@ -5,12 +5,16 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Exceptions\WhatsAppQuotaExceededException;
 use App\Events\ConversationStatusChanged;
+use App\Jobs\SendWhatsAppMessage;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Services\WhatsAppAPIService;
+use App\Services\WhatsAppQueue;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class OperatorController extends Controller
 {
@@ -18,7 +22,7 @@ class OperatorController extends Controller
     {
     }
 
-    public function pending()
+    public function pending(Request $request)
     {
         $latestWhatsAppIds = Conversation::query()
             ->selectRaw('MAX(id) as id')
@@ -34,10 +38,10 @@ class OperatorController extends Controller
             ->when(Schema::hasColumn('conversations', 'assigned_to'), fn ($query) => $query->with('assignedUser:id,name'))
             ->get();
 
-        return response()->json(['success' => true, 'data' => $conversations]);
+        return $this->privateJson($request, ['success' => true, 'data' => $conversations]);
     }
 
-    public function messages(string $conversationId)
+    public function messages(Request $request, string $conversationId)
     {
         $conversation = Conversation::with('client')->findOrFail($conversationId);
         $conversationIds = $conversation->channel === 'whatsapp'
@@ -45,17 +49,26 @@ class OperatorController extends Controller
             : collect([$conversation->id]);
 
         $messages = Message::whereIn('conversation_id', $conversationIds)
-            ->latest('created_at')
+            ->latest('id')
             ->limit(200)
             ->get()
-            ->sortBy('created_at')
+            ->reverse()
             ->values();
 
-        return response()->json([
+        return $this->privateJson($request, [
             'success' => true,
             'conversation' => $conversation,
             'data' => $messages,
         ]);
+    }
+
+    private function privateJson(Request $request, array $data)
+    {
+        $response = response()->json($data, 200, ['Cache-Control' => 'private, no-store']);
+        $response->setEtag(hash('sha256', $response->getContent()));
+        $response->isNotModified($request);
+
+        return $response;
     }
 
     public function assign(Request $request, string $conversationId)
@@ -75,35 +88,42 @@ class OperatorController extends Controller
     public function sendMessage(Request $request)
     {
         $data = $request->validate([
-            'to' => 'required|string',
+            'to' => 'nullable|string|max:30',
             'text' => 'required|string|max:4096',
             'conversation_id' => 'required|exists:conversations,id',
+            'request_id' => 'sometimes|required|uuid',
         ]);
 
-        $this->ensureWhatsAppChannel($data['conversation_id']);
+        $conversation = Conversation::with('client')->findOrFail($data['conversation_id']);
+        abort_unless($conversation->channel === 'whatsapp', 422, 'Esta atención no utiliza WhatsApp.');
+        $recipient = preg_replace('/\D/', '', (string) $conversation->client?->whatsapp_number);
+        abort_unless($recipient && (!isset($data['to']) || preg_replace('/\D/', '', $data['to']) === $recipient),
+            422, 'El destino debe corresponder al contacto de esta conversación.');
 
-        try {
-            $result = $this->whatsApp->sendTextMessage($data['to'], $data['text']);
-        } catch (WhatsAppQuotaExceededException $exception) {
-            return response()->json([
-                'success' => false,
-                'error' => 'La cuota gratuita mensual de WhatsApp fue superada. El mensaje no fue enviado para evitar cargos no planificados.',
-                'quota' => $exception->quota,
-                'emergency_action' => 'Usa WhatsApp Business App, llamada telefonica o atencion presencial para casos urgentes; pausa automatizaciones y envios masivos hasta el reinicio mensual.',
-            ], 409);
-        }
-        $messageData = [
-            'conversation_id' => $data['conversation_id'],
-            'sender' => 'human',
-            'text' => $data['text'],
-            'metadata' => ['channel' => 'whatsapp', 'delivery' => $result['data'] ?? null],
-        ];
-        if ($request->user() && Schema::hasColumn('messages', 'sender_id')) {
-            $messageData['sender_id'] = $request->user()->id;
-        }
-        Message::create($messageData);
+        $sender = $request->user()?->id;
+        $connection = WhatsAppQueue::connection(outbound: true);
+        $atomic = WhatsAppQueue::sharesTransaction($connection);
+        $message = DB::transaction(function () use ($connection, $atomic, $conversation, $data, $recipient, $sender): Message {
+            $message = Message::withTrashed()->firstOrCreate(['outbound_request_id' => $data['request_id'] ?? (string) Str::uuid()], [
+                'conversation_id' => $conversation->id,
+                'sender' => 'human',
+                'sender_id' => $sender,
+                'text' => $data['text'],
+                'metadata' => ['channel' => 'whatsapp', 'recipient' => $recipient, 'delivery_status' => 'queued'],
+            ]);
+            abort_unless(!$message->trashed() && $message->conversation_id === $conversation->id
+                && $message->text === $data['text'] && $message->sender_id === $sender,
+                409, 'Este identificador pertenece a otro envío.');
+            if (($message->wasRecentlyCreated || !$atomic) && data_get($message->metadata, 'delivery_status') === 'queued') {
+                $job = SendWhatsAppMessage::dispatch($message->id)->onConnection($connection);
+                $atomic ? $job->beforeCommit() : $job->afterCommit();
+            }
 
-        return response()->json(['success' => true, 'data' => $result]);
+            return $message;
+        });
+
+        return response()->json(['success' => true, 'data' => $message->refresh()], 202)
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function storeNote(Request $request, string $conversationId)
@@ -131,6 +151,7 @@ class OperatorController extends Controller
 
     public function sendQr(Request $request, string $conversationId)
     {
+        abort_unless(config('crm.collections_enabled'), 403, 'El CRM atiende consultas y reclamos de facturación. Los cobros se gestionan en caja.');
         $this->ensureWhatsAppChannel($conversationId);
         $data = $request->validate(['to' => 'required|string', 'qr' => 'required|file|image|max:5120']);
         $storedPath = $request->file('qr')->store('payment-qr', 'public');
@@ -204,6 +225,7 @@ class OperatorController extends Controller
 
     public function reviewPayment(Request $request, string $messageId)
     {
+        abort_unless(config('crm.collections_enabled'), 403, 'El CRM atiende consultas y reclamos de facturación. Los cobros se gestionan en caja.');
         $data = $request->validate(['status' => 'required|in:approved,rejected']);
         $message = Message::with('conversation.client')->findOrFail($messageId);
         $metadata = $message->metadata ?? [];
@@ -229,6 +251,7 @@ class OperatorController extends Controller
 
     public function sendInvoice(Request $request, string $conversationId)
     {
+        abort_unless(config('crm.collections_enabled'), 403, 'El CRM atiende consultas y reclamos de facturación. Los cobros se gestionan en caja.');
         $this->ensureWhatsAppChannel($conversationId);
         $data = $request->validate([
             'to' => 'required|string',
