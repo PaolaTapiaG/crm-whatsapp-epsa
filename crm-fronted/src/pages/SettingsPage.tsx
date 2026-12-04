@@ -249,7 +249,7 @@ const SettingsPage: React.FC = () => {
                   Correo
                   <div className="relative">
                     <Mail className="pointer-events-none absolute left-3 top-[18px] h-4 w-4 text-[var(--color-text-muted)]" />
-                    <input type="email" value={profile.email} onChange={(event) => updateProfile('email', event.target.value)} placeholder="contacto@empresa.com" className={`${fieldClass} pl-9`} />
+                    <input type="email" value={profile.email} onChange={(event) => updateProfile('email', event.target.value)} placeholder="Correo institucional" className={`${fieldClass} pl-9`} />
                   </div>
                 </label>
                 <label className="text-xs font-semibold text-[var(--color-text-muted)]">

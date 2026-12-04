@@ -24,7 +24,7 @@ export const useChatStore = create<ChatState>((set) => ({
   messages: [],
   conversations: [],
   currentSessionId: null,
-  phoneNumber: '+59170000001',
+  phoneNumber: '',
   isTyping: false,
   isConnected: false,
   

@@ -96,7 +96,7 @@ export const templates = [
 ];
 
 export const initialInvoice = {
-  bill_number: '007504',
+  bill_number: '',
   user_name: '',
   previous_reading: '',
   current_reading: '',
@@ -144,7 +144,7 @@ export const messageDay = (value: string) =>
 
 export const mockConversations: Conversation[] = [
   {
-    id: 101,
+    id: -101,
     status: 'active',
     priority: 'high',
     channel: 'WhatsApp',
@@ -154,23 +154,18 @@ export const mockConversations: Conversation[] = [
     tags: ['Fuga', 'P1'],
     updated_at: new Date().toISOString(),
     client: {
-      name: 'Paula González',
-      whatsapp_number: '+591 7123 4567',
-      address: 'Zona Norte, La Paz',
-      email: 'paula.garcia@email.com',
+      name: 'Contacto de demostración A',
       segment: 'Cliente activo',
-      zone: 'Norte',
-      verified: 'Socio verificado',
     },
     last_message: {
       id: 501,
       sender: 'user',
-      text: 'Hay una fuga grande afuera de mi casa, puedo enviar foto.',
+      text: '¿Cuándo se restablecerá el servicio?',
       created_at: new Date().toISOString(),
     },
   },
   {
-    id: 102,
+    id: -102,
     status: 'transferred',
     priority: 'normal',
     channel: 'WhatsApp',
@@ -180,21 +175,18 @@ export const mockConversations: Conversation[] = [
     tags: ['Saldo', 'Secretaría'],
     updated_at: new Date(Date.now() - 42 * 60 * 1000).toISOString(),
     client: {
-      name: 'Juan Pérez',
-      whatsapp_number: '+591 7788 3322',
-      address: 'Villa Fátima',
+      name: 'Contacto de demostración B',
       segment: 'Prospecto',
-      zone: 'Este',
     },
     last_message: {
       id: 502,
       sender: 'user',
-      text: 'Necesito verificar mi saldo, tengo mi código de socio.',
+      text: 'Quisiera conocer el horario de atención.',
       created_at: new Date(Date.now() - 42 * 60 * 1000).toISOString(),
     },
   },
   {
-    id: 103,
+    id: -103,
     status: 'active',
     priority: 'normal',
     channel: 'WhatsApp',
@@ -204,21 +196,18 @@ export const mockConversations: Conversation[] = [
     tags: ['Medidor'],
     updated_at: new Date(Date.now() - 75 * 60 * 1000).toISOString(),
     client: {
-      name: 'TransLogística S.A.',
-      whatsapp_number: '+591 7011 8899',
-      address: 'Parque Industrial',
+      name: 'Contacto de demostración C',
       segment: 'Empresa',
-      zone: 'Sur',
     },
     last_message: {
       id: 503,
       sender: 'user',
-      text: 'El medidor marca raro desde ayer, adjunto una foto.',
+      text: 'Quiero registrar una fuga.',
       created_at: new Date(Date.now() - 75 * 60 * 1000).toISOString(),
     },
   },
   {
-    id: 104,
+    id: -104,
     status: 'finished',
     priority: 'low',
     channel: 'WhatsApp',
@@ -227,49 +216,46 @@ export const mockConversations: Conversation[] = [
     tags: ['Pago'],
     updated_at: new Date(Date.now() - 22 * 60 * 60 * 1000).toISOString(),
     client: {
-      name: 'Carolina Méndez',
-      whatsapp_number: '+591 7155 6677',
-      address: 'San Pedro',
+      name: 'Contacto de demostración D',
       segment: 'Soporte',
-      zone: 'Centro',
     },
     last_message: {
       id: 504,
       sender: 'bot',
-      text: 'Recibimos tu comprobante. Secretaría validará el pago.',
+      text: 'La solicitud ya fue atendida.',
       created_at: new Date(Date.now() - 22 * 60 * 60 * 1000).toISOString(),
     },
   },
 ];
 
 export const mockMessages: Record<number, Message[]> = {
-  101: [
+  [-101]: [
     {
       id: 1,
       sender: 'user',
       sender_type: 'customer',
-      text: 'Hola, hay una fuga grande afuera de mi casa.',
+      text: 'Buenos días. Cuándo vuelve el suministro?',
       created_at: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
     },
     {
       id: 2,
       sender: 'bot',
       sender_type: 'ai',
-      text: 'Gracias por avisar. Para crear el ticket necesito una referencia de ubicación y, si puedes, una foto clara de la fuga.',
+      text: 'Gracias por comunicarte con la EPSA.',
       created_at: new Date(Date.now() - 7 * 60 * 1000).toISOString(),
     },
     {
       id: 3,
       sender: 'user',
       sender_type: 'customer',
-      text: 'Es en la esquina de la plaza, sale bastante agua.',
+      text: '¿Puedes indicar el sector para registrar tu aviso?',
       created_at: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
     },
     {
       id: 4,
       sender: 'human',
       sender_type: 'operator',
-      text: 'Ya registré el reporte como prioridad alta. Un técnico revisará la asignación por zona.',
+      text: 'Es el sector de demostración.',
       created_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
     },
   ],
