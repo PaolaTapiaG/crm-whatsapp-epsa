@@ -2,6 +2,7 @@
 namespace App\Jobs;
 
 use App\Services\OperatorPush;
+use App\Services\FirebaseOperatorPush;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Crypt;
@@ -20,9 +21,16 @@ class NotifyOperators implements ShouldQueue
             ->when($this->deviceId, fn ($query) => $query->where('d.id', $this->deviceId))
             ->select('d.*')->get();
         if ($devices->isEmpty()) return;
-        $client = new WebPush(['VAPID' => OperatorPush::keys() + ['subject' => config('app.url')]], [], 8);
+        $client = null;
         foreach ($devices as $device) {
             try {
+                if ($device->transport === 'android') {
+                    if (FirebaseOperatorPush::configured() && !app(FirebaseOperatorPush::class)->send(Crypt::decryptString($device->subscription), $this->kind, $this->eventId)) {
+                        DB::table('operator_push_devices')->where('id', $device->id)->where('token_id', $device->token_id)->delete();
+                    }
+                    continue;
+                }
+                $client ??= new WebPush(['VAPID' => OperatorPush::keys() + ['subject' => config('app.url')]], [], 8);
                 $sub = Subscription::create(json_decode(Crypt::decryptString($device->subscription), true));
                 $result = $client->sendOneNotification($sub, json_encode(['kind' => $this->kind,'tag' => $this->eventId]), ['TTL' => 300,'urgency' => 'high']);
                 if ($result->isSubscriptionExpired()) {

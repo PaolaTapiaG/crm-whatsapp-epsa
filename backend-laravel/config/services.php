@@ -2,6 +2,11 @@
 
 return [
 
+    'firebase' => [
+        'project_id' => env('FIREBASE_PROJECT_ID'),
+        'credentials' => env('FIREBASE_SERVICE_ACCOUNT_BASE64'),
+    ],
+
     'crm' => [
         'api_token' => env('CRM_API_TOKEN'),
     ],

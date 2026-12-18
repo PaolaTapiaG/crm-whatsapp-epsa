@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api } from '../services/api';
 import type { CrmUser } from '../types/auth';
+import { androidPushPreferred, clearAndroidPushSession, enableAndroidPush, isAndroidApp } from '../lib/androidPush';
 
 interface AuthState {
   status: 'loading' | 'ready' | 'error';
@@ -39,6 +40,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    if (!isAndroidApp()) return;
+    if (user && androidPushPreferred()) void enableAndroidPush().catch(() => {});
+    if (!user) clearAndroidPushSession();
+  }, [user]);
 
   const login = async (email: string, password: string) => {
     const nextUser = await api.login(email, password);

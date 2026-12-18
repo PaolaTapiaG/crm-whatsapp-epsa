@@ -27,10 +27,36 @@ class OperatorPush
         ]);
         $token = DB::table('crm_access_tokens')->where('token_hash', hash('sha256', $request->bearerToken()))->firstOrFail();
         DB::table('operator_push_devices')->updateOrInsert(['id' => hash('sha256', $sub['endpoint'])], [
-            'token_id' => $token->id, 'subscription' => Crypt::encryptString(json_encode($sub + ['contentEncoding' => 'aes128gcm'], JSON_THROW_ON_ERROR)),
+            'token_id' => $token->id, 'transport' => 'web', 'subscription' => Crypt::encryptString(json_encode($sub + ['contentEncoding' => 'aes128gcm'], JSON_THROW_ON_ERROR)),
         ]);
         \App\Jobs\NotifyOperators::dispatch('test', 'test-'.\Illuminate\Support\Str::uuid(), hash('sha256', $sub['endpoint']))
             ->onConnection(WhatsAppQueue::connection(true))->onQueue(config('whatsapp.outbound_queue'))->afterCommit();
+        return response()->noContent();
+    }
+
+    public function registerAndroid(Request $request)
+    {
+        abort_unless($request->user(), 403);
+        abort_unless(FirebaseOperatorPush::configured(), 503, 'Firebase no está configurado.');
+        $data = $request->validate(['token' => ['required', 'string', 'max:4096', 'regex:/^[A-Za-z0-9_:\-.]+$/D'], 'test' => 'sometimes|boolean']);
+        $session = DB::table('crm_access_tokens')->where('token_hash', hash('sha256', $request->bearerToken()))->firstOrFail();
+        $deviceId = hash('sha256', 'android:'.$data['token']);
+        DB::table('operator_push_devices')->updateOrInsert(['id' => $deviceId], [
+            'token_id' => $session->id, 'transport' => 'android', 'subscription' => Crypt::encryptString($data['token']),
+        ]);
+        if ($data['test'] ?? false) {
+            \App\Jobs\NotifyOperators::dispatch('test', 'test-'.\Illuminate\Support\Str::uuid(), $deviceId)
+                ->onConnection(WhatsAppQueue::connection(true))->onQueue(config('whatsapp.outbound_queue'))->afterCommit();
+        }
+        return response()->noContent();
+    }
+
+    public function unregisterAndroid(Request $request)
+    {
+        abort_unless($request->user(), 403);
+        $session = DB::table('crm_access_tokens')->where('token_hash', hash('sha256', $request->bearerToken()))->firstOrFail();
+        $data = $request->validate(['token' => 'required|string|max:4096']);
+        DB::table('operator_push_devices')->where('token_id', $session->id)->where('id', hash('sha256', 'android:'.$data['token']))->delete();
         return response()->noContent();
     }
 }

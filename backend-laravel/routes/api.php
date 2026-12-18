@@ -117,6 +117,8 @@ Route::prefix('v1')->group(function () {
             return ['key' => \App\Services\OperatorPush::keys()['publicKey']];
         });
         Route::post('/push', [\App\Services\OperatorPush::class, 'register']);
+        Route::post('/push/android', [\App\Services\OperatorPush::class, 'registerAndroid'])->middleware('throttle:10,1');
+        Route::delete('/push/android', [\App\Services\OperatorPush::class, 'unregisterAndroid']);
         Route::get('/conversation/{conversationId}/messages', [OperatorController::class, 'messages']);
         Route::post('/conversation/{conversationId}/assign', [OperatorController::class, 'assign']);
         Route::get('/media/{mediaId}', [OperatorController::class, 'media']);

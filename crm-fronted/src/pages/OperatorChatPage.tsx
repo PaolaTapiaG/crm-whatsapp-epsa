@@ -19,6 +19,7 @@ import { useTheme } from '../hooks/useTheme';
 import { useVoiceRecorder } from '../hooks/useVoiceRecorder';
 import { api } from '../services/api';
 import { isNativeOperatorApp, notifyOperator, requestNotificationPermission, unlockOperatorAudio } from '../lib/notifyOperator';
+import { androidPushActive, androidPushPreferred, disableAndroidPush, enableAndroidPush, isAndroidApp } from '../lib/androidPush';
 import { readStored, writeStored } from '../lib/storage';
 import { conversationChannel, isManualConversation, requiresAttention } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -83,7 +84,11 @@ const OperatorChatPage: React.FC = () => {
     () => localStorage.getItem('water-crm-sound') !== 'off'
   );
 
-  const toggleSound = () => {
+  const toggleSound = async () => {
+    if (isAndroidApp() && soundEnabled && androidPushPreferred()) {
+      try { await disableAndroidPush(); }
+      catch { setNotice('No se pudieron desactivar los avisos remotos. Inténtalo nuevamente.'); return; }
+    }
     setSoundEnabled((current) => {
       const next = !current;
       localStorage.setItem('water-crm-sound', next ? 'on' : 'off');
@@ -96,6 +101,15 @@ const OperatorChatPage: React.FC = () => {
     setSoundEnabled(true);
     localStorage.setItem('water-crm-sound', 'on');
     const permission = await requestNotificationPermission().catch(() => 'denied' as const);
+    if (permission === 'granted' && isAndroidApp()) {
+      try {
+        await enableAndroidPush(true);
+        setNotice('Avisos remotos activados. Recibirás una alerta de prueba.');
+      } catch {
+        setNotice('No se pudo activar Firebase. Comprueba los permisos y vuelve a intentarlo.');
+      }
+      return;
+    }
     if (permission === 'granted' && !isNativeOperatorApp() && 'serviceWorker' in navigator && /Android/i.test(navigator.userAgent)) {
       try {
         const { enableOperatorPush } = await import('../lib/operatorPush');
@@ -140,6 +154,7 @@ const OperatorChatPage: React.FC = () => {
     onNewMessage: (conversation) => {
       const title = conversation.status === 'transferred' ? 'Se necesita un operador' : 'Nuevo mensaje recibido';
       setNotice(title + ' · ' + (conversation.client?.name || 'Cliente'));
+      if (isAndroidApp() && androidPushActive()) return;
       notifyOperator(
         title,
         `${conversation.client?.name || 'Cliente'}: ${
