@@ -18,7 +18,7 @@ import { useMessages } from '../hooks/useMessages';
 import { useTheme } from '../hooks/useTheme';
 import { useVoiceRecorder } from '../hooks/useVoiceRecorder';
 import { api } from '../services/api';
-import { notifyOperator, requestNotificationPermission, unlockOperatorAudio } from '../lib/notifyOperator';
+import { isNativeOperatorApp, notifyOperator, requestNotificationPermission, unlockOperatorAudio } from '../lib/notifyOperator';
 import { readStored, writeStored } from '../lib/storage';
 import { conversationChannel, isManualConversation, requiresAttention } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -95,8 +95,8 @@ const OperatorChatPage: React.FC = () => {
     unlockOperatorAudio();
     setSoundEnabled(true);
     localStorage.setItem('water-crm-sound', 'on');
-    const permission = await requestNotificationPermission();
-    if (permission === 'granted' && 'serviceWorker' in navigator && /Android/i.test(navigator.userAgent)) {
+    const permission = await requestNotificationPermission().catch(() => 'denied' as const);
+    if (permission === 'granted' && !isNativeOperatorApp() && 'serviceWorker' in navigator && /Android/i.test(navigator.userAgent)) {
       try {
         const { enableOperatorPush } = await import('../lib/operatorPush');
         await enableOperatorPush();

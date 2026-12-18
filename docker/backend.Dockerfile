@@ -4,9 +4,14 @@ FROM php:8.2-cli
 WORKDIR /var/www/html
 
 RUN apt-get update \
-        && apt-get install -y --no-install-recommends git unzip libpq-dev libsqlite3-dev \
+        && apt-get install -y --no-install-recommends git unzip libpq-dev libsqlite3-dev python3 python3-venv \
         && docker-php-ext-install pcntl pdo_mysql pdo_pgsql pdo_sqlite \
         && rm -rf /var/lib/apt/lists/*
+
+COPY ai-service/requirements.txt /opt/epsa-ai/requirements.txt
+RUN python3 -m venv /opt/epsa-ai/venv \
+        && /opt/epsa-ai/venv/bin/pip install --no-cache-dir -r /opt/epsa-ai/requirements.txt
+COPY ai-service/main.py ai-service/agent_graph.py /opt/epsa-ai/
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY docker/uploads.ini /usr/local/etc/php/conf.d/uploads.ini

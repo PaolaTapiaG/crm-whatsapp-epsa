@@ -1,6 +1,7 @@
 
 import React, { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { isNativeOperatorApp } from './lib/notifyOperator';
 import { ThemeProvider } from './context/ThemeContext';
 import ChatPage from './pages/ChatPage';
 import AdminPage from './pages/AdminPage';
@@ -18,6 +19,7 @@ import LoginPage from './pages/LoginPage';
 const ServiceDeskPage = lazy(() => import('./pages/ServiceDeskPage').then((module) => ({ default: module.ServiceDeskPage })));
 const AttentionTicketPage = lazy(() => import('./pages/ServiceDeskPage').then((module) => ({ default: module.AttentionTicketPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const Router = isNativeOperatorApp() ? HashRouter : BrowserRouter;
 
 const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { status, enabled, user, refresh } = useAuth();

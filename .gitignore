@@ -45,3 +45,7 @@ Homestead.yaml
 Thumbs.db
 .neon
 .env.local
+/ai-service/__pycache__/
+/ai-service/.pytest_cache/
+/operator-apps/dist/
+/crm-fronted/src-tauri/target/

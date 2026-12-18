@@ -62,6 +62,7 @@ Route::prefix('v1')->group(function () {
         Route::post('agent-profile/{profile}/restore', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'restore']);
         Route::post('agent-profile/preview', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'preview']);
         Route::post('agent-profile/memory-diagnostic', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'memoryDiagnostic'])->middleware('throttle:5,1');
+        Route::post('agent-profile/runtime-diagnostic', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'runtimeDiagnostic'])->middleware('throttle:5,1');
         Route::post('agent-profile/memory-index', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'indexMemory'])->middleware('throttle:2,1');
         Route::get('knowledge-articles', [KnowledgeArticleController::class, 'index']);
         Route::post('knowledge-articles', [KnowledgeArticleController::class, 'store']);

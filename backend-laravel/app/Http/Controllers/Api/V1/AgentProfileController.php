@@ -62,6 +62,20 @@ class AgentProfileController extends Controller
         }
     }
 
+    public function runtimeDiagnostic(Request $request)
+    {
+        abort_unless($request->user()?->role === 'admin', 403);
+        abort_unless(config('agent.inference_url') && config('agent.inference_token'), 503, 'FastAPI no está configurado.');
+        try {
+            $result = \Illuminate\Support\Facades\Http::baseUrl(config('agent.inference_url'))
+                ->withToken(config('agent.inference_token'))->connectTimeout(3)->timeout(25)
+                ->post('diagnostics')->throw()->json();
+            return response()->json($result, ($result['groq'] && $result['redis'] && $result['checkpoints'] && $result['isolated']) ? 200 : 503);
+        } catch (\Throwable $exception) {
+            return response()->json(['error' => 'El diagnóstico de FastAPI no está disponible.'], 503);
+        }
+    }
+
     public function indexMemory(Request $request, \App\Services\AgentVectorMemory $memory)
     {
         abort_unless($request->user()?->role === 'admin', 403);

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "EPSA CRM",
+  "version": "1.3.0",
+  "identifier": "bo.epsa.crm",
+  "build": { "beforeBuildCommand": "npm run build", "frontendDist": "../dist" },
+  "app": {
+    "windows": [{ "label": "main", "title": "EPSA CRM", "width": 1280, "height": 800, "minWidth": 360, "minHeight": 480 }],
+    "security": { "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://crm-whatsapp-epsa.onrender.com https://nominatim.openstreetmap.org; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: data: https://crm-whatsapp-epsa.onrender.com; font-src 'self' data:;" }
+  },
+  "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico", "icons/icon.png"] }
+}

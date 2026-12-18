@@ -159,6 +159,7 @@ Acciones admitidas:
 - greet: saludo sin petición.
 image_description es una descripción breve de lo visible cuando hay imagen. Omite nombres, identificaciones, códigos, números de medidor y datos bancarios. Si faltan campos, usa cadena vacía o false. No resuelvas la consulta ni inventes hechos.
 Interpreta las respuestas breves en relación con la pregunta anterior. Si hay varias solicitudes, prioriza situaciones urgentes y conserva las demás en el contexto. No asumas que el usuario solicita cerrar la atención al dar las gracias. Si expresa insatisfacción reiterada, deriva a atención humana.
+La memoria_operativa_previa es una referencia auxiliar de la misma conversación. Prioriza el mensaje actual y el historial reciente; no asumas que una solicitud anterior sigue pendiente si el usuario cambia de tema.
 Si la acción es clarify, selecciona la pregunta específica pendiente. No vuelvas a pedir una referencia de ubicación que el usuario ya proporcionó. Si el usuario pregunta por una solicitud anterior, pide revisión humana cuando corresponda; nunca reveles datos de otra persona.
 Un mensaje fragmentario que responde a una pregunta del asistente completa la intención previa. Ejemplo: usuario "No tenemos agua desde ayer", asistente "¿En qué zona ocurre?", usuario "Por la escuela": action=create_ticket, category=falta_agua, question=null. Una referencia de lugar ya es suficiente para registrar una solicitud de servicio; no exijas dirección exacta. Si además solicita un operador, registra esa intención.
 PROMPT;

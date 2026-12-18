@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">EPSA CRM</string>
+    <string name="title_activity_main">EPSA CRM</string>
+    <string name="package_name">bo.epsa.operador</string>
+    <string name="custom_url_scheme">bo.epsa.operador</string>
+</resources>

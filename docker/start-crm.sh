@@ -15,13 +15,18 @@ if [[ "${CRM_EMBEDDED_WORKERS:-true}" != "true" ]]; then
     serve
 fi
 
+if [[ "${AGENT_EMBEDDED_AI:-false}" == "true" ]]; then
+    /opt/epsa-ai/venv/bin/uvicorn main:app --app-dir /opt/epsa-ai --host 127.0.0.1 --port 8001 --no-access-log &
+    ai=$!
+fi
+
 serve &
 web=$!
 php artisan whatsapp:work inbound &
 inbound=$!
 php artisan whatsapp:work outbound &
 outbound=$!
-trap 'kill "$web" "$inbound" "$outbound" 2>/dev/null || true; wait || true' EXIT
+trap 'kill "$web" "$inbound" "$outbound" ${ai:-} 2>/dev/null || true; wait || true' EXIT
 trap 'exit 0' TERM INT
 
 # Let the container supervisor restart the group if any essential process exits.

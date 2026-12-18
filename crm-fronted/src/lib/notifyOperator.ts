@@ -1,4 +1,10 @@
-// src/lib/notifyOperator.ts
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { isTauri } from '@tauri-apps/api/core';
+import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
+
+export const isNativeOperatorApp = () => Capacitor.isNativePlatform() || isTauri();
+let notificationId = 1;
 
 let audioContext: AudioContext | null = null;
 
@@ -61,6 +67,18 @@ export const notifyOperator = (
   } = options;
 
   if (!enabled) return;
+  if (systemNotification && Capacitor.isNativePlatform()) {
+    void LocalNotifications.schedule({ notifications: [{
+      id: notificationId++, title: 'EPSA CRM', body: 'Tienes una nueva alerta en el CRM.', channelId: 'operator-alerts',
+    }] }).catch(() => {});
+    return;
+  }
+  if (systemNotification && isTauri()) {
+    void isPermissionGranted().then(granted => {
+      if (granted) sendNotification({ title: 'EPSA CRM', body: 'Tienes una nueva alerta en el CRM.' });
+    }).catch(() => {});
+    // Also play the existing audible alert when the window is active.
+  }
 
   // --- Beep con Web Audio API -------------------------------------------
   const ctx = getAudioContext();
@@ -107,6 +125,16 @@ export const notifyOperator = (
  * Devuelve el estado final.
  */
 export const requestNotificationPermission = async (): Promise<NotificationPermission | 'unsupported'> => {
+  if (Capacitor.isNativePlatform()) {
+    const { display } = await LocalNotifications.requestPermissions();
+    if (display === 'granted') {
+      await LocalNotifications.createChannel({ id: 'operator-alerts', name: 'Mensajes y derivaciones', importance: 5, vibration: true });
+    }
+    return display === 'granted' ? 'granted' : display === 'denied' ? 'denied' : 'default';
+  }
+  if (isTauri()) {
+    return await isPermissionGranted() ? 'granted' : await requestPermission();
+  }
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
