@@ -26,6 +26,7 @@ class EndToEndFlowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['agent.mode' => 'legacy']);
         putenv('IA_ENABLED=false');
         config(['services.crm.api_token' => 'test-crm-token']);
     }

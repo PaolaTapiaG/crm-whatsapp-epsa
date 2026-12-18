@@ -115,7 +115,7 @@ class ConversationController extends Controller
             $conversation->save();
         } elseif ($validated['status'] === 'active') {
             $conversation->ended_at = null;
-            if ($conversation->channel === 'whatsapp' && config('agent.mode') !== 'legacy') {
+            if ($conversation->channel === 'whatsapp' && \App\Models\AgentProfile::mode() !== 'legacy') {
                 $context = $conversation->context ?? [];
                 $context['operator_required'] = false;
                 $conversation->context = $context;

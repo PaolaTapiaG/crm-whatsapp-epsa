@@ -23,8 +23,8 @@ class AgentDraftDelivery
             if ($draft->status !== 'pending') {
                 return null;
             }
-            $mode = config('agent.mode');
-            if (!in_array($mode, ['supervised', 'autonomous'], true) || ($reviewer === null && $mode !== 'autonomous')) {
+            $mode = \App\Models\AgentProfile::mode();
+            if (!in_array($mode, ['supervised', 'semi_autonomous', 'autonomous'], true) || ($reviewer === null && ($mode === 'supervised' || ($mode === 'semi_autonomous' && !in_array($draft->action, ['greet', 'clarify', 'search_knowledge'], true))))) {
                 return null;
             }
             if ($reviewer === null && in_array($draft->reason, ['delivery_rejected', 'quota_blocked'], true)) {
@@ -45,8 +45,8 @@ class AgentDraftDelivery
             )) {
                 return null;
             }
-            if ($draft->knowledge_article_id && $edited === null && !KnowledgeArticle::whereKey($draft->knowledge_article_id)
-                ->where('published', true)->where('answer', $draft->body)->exists()) {
+            if ($draft->knowledge_article_id && $edited === null && !KnowledgeArticle::available()->whereKey($draft->knowledge_article_id)
+                ->where('answer', $draft->body)->exists()) {
                 $draft->update(['status' => 'discarded', 'reason' => 'article_changed']);
                 return null;
             }

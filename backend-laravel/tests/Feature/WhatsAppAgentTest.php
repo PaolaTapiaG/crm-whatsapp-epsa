@@ -30,6 +30,7 @@ class WhatsAppAgentTest extends TestCase
 
         config([
             'agent.mode' => 'supervised',
+            'agent.group_seconds' => 0,
             'agent.groq_key' => 'mock-groq',
             'crm.auth_enabled' => true,
             'whatsapp.api_url' => self::GRAPH,
@@ -72,6 +73,80 @@ class WhatsAppAgentTest extends TestCase
         $this->postJson("/api/v1/drafts/{$draft->id}/approve", ['text' => 'Texto revisado.'])->assertOk();
         Http::assertSentCount(2);
         $this->assertDatabaseHas('messages', ['whatsapp_message_id' => 'wamid-approved', 'text' => 'Texto revisado.', 'sender_id' => $user->id]);
+    }
+
+    public function test_agent_profile_is_versioned_and_preview_never_creates_cases(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'active' => true]);
+        $this->withToken(app(CrmAuth::class)->issueToken($admin));
+        $profile = $this->getJson('/api/v1/agent-profile')->assertOk()->json('configuration');
+        $profile['mode'] = 'semi_autonomous';
+        $profile['name'] = 'EPSA IA';
+        $version = $this->postJson('/api/v1/agent-profile', $profile)->assertCreated()->json('id');
+        $this->postJson('/api/v1/agent-profile/preview', ['text' => 'Hola'])->assertOk()->assertJsonPath('action', 'greet');
+        $this->assertDatabaseCount('tickets', 0);
+        $this->assertDatabaseCount('agent_drafts', 0);
+        $this->postJson('/api/v1/agent-profile/'.$version.'/restore')->assertCreated();
+        $this->assertDatabaseCount('agent_profiles', 2);
+        Http::assertNothingSent();
+    }
+
+    public function test_consecutive_text_fragments_are_grouped_into_one_draft(): void
+    {
+        config(['agent.group_seconds' => 3]);
+        Http::fake([self::GROQ . '/chat/completions' => $this->analysis(['action' => 'create_ticket', 'category' => 'falta_agua'])]);
+        $chat = Conversation::factory()->create(['status' => 'active', 'channel' => 'whatsapp']);
+        $first = Message::create(['conversation_id' => $chat->id, 'sender' => 'user', 'text' => 'No tenemos agua desde ayer']);
+        $last = Message::create(['conversation_id' => $chat->id, 'sender' => 'user', 'text' => 'Por la escuela']);
+        $agent = app(\App\Services\AgentService::class);
+        $this->assertNull($agent->process($first, 'supervised'));
+        $this->assertNotNull($agent->process($last, 'supervised'));
+        $this->assertDatabaseCount('tickets', 1);
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => str_contains($request['messages'][1]['content'], 'No tenemos agua desde ayer')
+            && str_contains($request['messages'][1]['content'], 'Por la escuela'));
+    }
+
+    public function test_memory_is_client_isolated_and_keeps_previous_pending_question(): void
+    {
+        $chat = Conversation::factory()->create(['status' => 'active', 'channel' => 'whatsapp']);
+        $old = Conversation::factory()->create(['client_id' => $chat->client_id, 'channel' => 'whatsapp']);
+        $other = Conversation::factory()->create(['channel' => 'whatsapp']);
+        Message::create(['conversation_id' => $old->id, 'sender' => 'user', 'text' => 'La cuenta es de mi mamá',
+            'metadata' => ['agent_memory' => ['intentions' => ['clarify'], 'question' => 'account_owner']]]);
+        Message::create(['conversation_id' => $other->id, 'sender' => 'user', 'text' => 'Dato privado de otro cliente']);
+        $latest = Message::create(['conversation_id' => $chat->id, 'sender' => 'user', 'text' => 'Sí, esa misma']);
+        $memory = app(\App\Services\AgentMemory::class)->recover($chat, $latest, 12);
+        $this->assertSame('account_owner', $memory['summary'][0]['question']);
+        $this->assertStringContainsString('La cuenta es de mi mamá', json_encode($memory, JSON_UNESCAPED_UNICODE));
+        $this->assertStringNotContainsString('Dato privado de otro cliente', json_encode($memory));
+    }
+
+    public function test_older_relevant_message_is_recovered_beyond_recent_limit(): void
+    {
+        $chat = Conversation::factory()->create(['status' => 'active', 'channel' => 'whatsapp']);
+        Message::create(['conversation_id' => $chat->id, 'sender' => 'user', 'text' => 'Fuga cerca de la escuela']);
+        for ($i = 0; $i < 8; $i++) {
+            Message::create(['conversation_id' => $chat->id, 'sender' => 'user', 'text' => 'Gracias por atender']);
+        }
+        $latest = Message::create(['conversation_id' => $chat->id, 'sender' => 'user', 'text' => 'Qué pasó con la fuga de la escuela']);
+        $memory = app(\App\Services\AgentMemory::class)->recover($chat, $latest, 5);
+        $this->assertStringContainsString('Fuga cerca de la escuela', json_encode($memory['relevant']));
+    }
+
+    public function test_semantic_search_rejects_expired_and_modified_articles(): void
+    {
+        config(['agent.embedding_url' => 'https://embedding.example.test/v1', 'agent.embedding_model' => 'test']);
+        Http::fake(['https://embedding.example.test/v1/embeddings' => Http::response(['data' => [['embedding' => [0.9, 0.1, 0.3]]]])]);
+        $article = KnowledgeArticle::create(['title' => 'Horario', 'answer' => 'Atención publicada.', 'published' => true]);
+        $search = app(\App\Services\KnowledgeSearch::class);
+        $search->index($article);
+        $this->assertSame($article->id, $search->search('apertura oficina')->id);
+        $article->update(['answer' => 'Respuesta nueva.']);
+        $this->assertNull($search->search('apertura oficina'));
+        $search->index($article);
+        $article->update(['valid_until' => now()->subMinute()]);
+        $this->assertNull($search->search('apertura oficina'));
     }
 
     public function test_autonomous_handoff_uses_only_published_knowledge_and_creates_one_ticket(): void

@@ -15,7 +15,7 @@ const AuthContext = createContext<AuthState | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [status, setStatus] = useState<AuthState['status']>('loading');
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabled] = useState(true);
   const [user, setUser] = useState<CrmUser | null>(null);
 
   const refresh = useCallback(async () => {
@@ -30,11 +30,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setEnabled(true);
         setUser(null);
         setStatus('ready');
-      } else if ([404, 405].includes(error?.response?.status)) {
-        setEnabled(false);
-        setUser(null);
-        setStatus('ready');
       } else {
+        setEnabled(true);
+        setUser(null);
         setStatus('error');
       }
     }
@@ -44,7 +42,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (email: string, password: string) => {
     const nextUser = await api.login(email, password);
+    setEnabled(true);
     setUser(nextUser);
+    setStatus('ready');
   };
 
   const logout = async () => {

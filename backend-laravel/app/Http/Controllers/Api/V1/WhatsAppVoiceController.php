@@ -21,8 +21,8 @@ class WhatsAppVoiceController extends Controller
     {
         $config = config('agent.voice');
         $url = rtrim((string) $config['url'], '/');
-        $mode = config('agent.mode');
-        abort_unless(in_array($mode, ['supervised', 'autonomous'], true)
+        $mode = \App\Models\AgentProfile::mode();
+        abort_unless(in_array($mode, ['supervised', 'semi_autonomous', 'autonomous'], true)
             && str_starts_with($url, 'https://') && filled($config['account_sid'])
             && filled($config['auth_token']) && filled($config['number']), 404);
         $form = $this->verifiedForm($request, $url . ($turn ? '/' . $turn : ''), $config['auth_token']);
@@ -62,7 +62,7 @@ class WhatsAppVoiceController extends Controller
         $speech = Str::limit(trim($form['SpeechResult'] ?? ''), 1200, '');
         $decision = ['action' => 'clarify', 'body' => 'No pude escuchar tu consulta. Por favor, repítela.'];
         if ($speech !== '') {
-            if ($mode === 'supervised' || $agent->isHumanOwned($conversation)) {
+            if ($mode !== 'autonomous' || $agent->isHumanOwned($conversation)) {
                 $decision = $agent->handoff('voice_human_review');
             } else {
                 try {

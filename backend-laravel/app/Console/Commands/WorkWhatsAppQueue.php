@@ -21,7 +21,7 @@ class WorkWhatsAppQueue extends Command
 
         return $this->call('queue:work', [
             'connection' => WhatsAppQueue::connection($outbound),
-            '--queue' => $outbound ? config('whatsapp.outbound_queue') : 'whatsapp',
+            '--queue' => $outbound ? config('whatsapp.outbound_queue').',agent-memory' : 'whatsapp',
             '--sleep' => 1,
             '--timeout' => 90,
             '--tries' => 3,

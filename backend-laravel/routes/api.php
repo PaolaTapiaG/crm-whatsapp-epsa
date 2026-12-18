@@ -57,8 +57,16 @@ Route::prefix('v1')->group(function () {
     Route::post('drafts/{draft}/approve', [AgentDraftController::class, 'approve'])->whereNumber('draft');
     Route::post('drafts/{draft}/discard', [AgentDraftController::class, 'discard'])->whereNumber('draft');
     Route::middleware(RequireCrmAdmin::class)->group(function () {
+        Route::get('agent-profile', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'index']);
+        Route::post('agent-profile', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'store']);
+        Route::post('agent-profile/{profile}/restore', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'restore']);
+        Route::post('agent-profile/preview', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'preview']);
+        Route::post('agent-profile/memory-diagnostic', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'memoryDiagnostic'])->middleware('throttle:5,1');
+        Route::post('agent-profile/memory-index', [\App\Http\Controllers\Api\V1\AgentProfileController::class, 'indexMemory'])->middleware('throttle:2,1');
         Route::get('knowledge-articles', [KnowledgeArticleController::class, 'index']);
         Route::post('knowledge-articles', [KnowledgeArticleController::class, 'store']);
+        Route::post('knowledge-articles/import', [KnowledgeArticleController::class, 'import']);
+        Route::post('knowledge-articles/{article}/index', [KnowledgeArticleController::class, 'indexEmbedding']);
         Route::patch('knowledge-articles/{article}', [KnowledgeArticleController::class, 'update'])->whereNumber('article');
     });
     

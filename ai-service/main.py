@@ -1,11 +1,20 @@
 import hmac
+import hashlib
+import json
+from io import BytesIO
+from zipfile import ZipFile
+from xml.etree import ElementTree
 import os
-from contextlib import asynccontextmanager
+from agent_graph import build_graph
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Annotated
 
 import httpx
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from redis.asyncio import Redis
+from pypdf import PdfReader
 
 
 MAX_AUDIO_BYTES = 16_000_000
@@ -14,11 +23,21 @@ AUDIO_TYPES = {"audio/ogg", "application/ogg", "audio/mpeg", "audio/mp4", "audio
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with httpx.AsyncClient(
-        base_url="https://api.groq.com/openai/v1/",
-        timeout=httpx.Timeout(20, connect=2),
-    ) as client:
+    async with AsyncExitStack() as stack:
+        client = await stack.enter_async_context(httpx.AsyncClient(
+            base_url=os.environ.get("AGENT_PROVIDER_URL", "https://api.groq.com/openai/v1/").rstrip("/") + "/",
+            timeout=httpx.Timeout(20, connect=2),
+        ))
         app.state.inference_client = client
+        app.state.checkpointer = None
+        app.state.memory = None
+        if os.environ.get("AGENT_REDIS_URL"):
+            app.state.memory = await stack.enter_async_context(Redis.from_url(
+                os.environ["AGENT_REDIS_URL"], socket_timeout=2, socket_connect_timeout=2))
+        if os.environ.get("AGENT_CHECKPOINT_DSN"):
+            saver = await stack.enter_async_context(AsyncPostgresSaver.from_conn_string(os.environ["AGENT_CHECKPOINT_DSN"]))
+            await saver.setup()
+            app.state.checkpointer = saver
         yield
 
 
@@ -29,9 +48,10 @@ class CompletionRequest(BaseModel):
     model: str
     messages: list[dict] = Field(min_length=2, max_length=2)
     max_completion_tokens: int = Field(default=800, ge=1, le=800)
-    temperature: int = 0
+    temperature: float = Field(default=0, ge=0, le=1)
     response_format: dict[str, str]
     reasoning_effort: str | None = None
+    thread_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 def provider_headers(authorization: Annotated[str | None, Header()] = None) -> dict[str, str]:
@@ -71,7 +91,63 @@ async def complete(request: Request, payload: CompletionRequest, headers: Annota
     }
     if payload.model not in models:
         raise HTTPException(422, "El modelo no está configurado para este agente.")
-    return await infer(request, "chat/completions", headers, 12, json=payload.model_dump(exclude_none=True))
+    async def classify(body):
+        return await infer(request, "chat/completions", headers, 12, json=body)
+
+    try:
+        # Persist text turns only; images must never be stored by the graph.
+        saver = request.app.state.checkpointer if payload.thread_id and isinstance(payload.messages[1].get("content"), str) else None
+        config = {"configurable": {"thread_id": payload.thread_id}} if saver else None
+        state = await build_graph(classify, saver).ainvoke(
+            {"payload": payload.model_dump(exclude_none=True, exclude={"thread_id"})}, config=config
+        )
+        if payload.thread_id and isinstance(payload.messages[1].get("content"), str) and request.app.state.memory:
+            try:
+                key = "epsa:agent:" + payload.thread_id
+                await request.app.state.memory.set(key, json.dumps({
+                    "request_hash": hashlib.sha256(payload.messages[1]["content"].encode()).hexdigest(),
+                    "action": json.loads(state["result"]["choices"][0]["message"]["content"]).get("action"),
+                }), ex=900)
+            except Exception:
+                pass  # Durable CRM history remains authoritative.
+        return state["result"]
+    except ValueError as error:
+        raise HTTPException(502, "Respuesta de IA no válida.") from error
+
+
+@app.post("/documents/extract")
+async def extract_document(file: Annotated[UploadFile, File()], authorization: Annotated[str | None, Header()] = None):
+    expected = os.environ.get("AGENT_AI_TOKEN", "")
+    if not expected or not hmac.compare_digest(authorization or "", "Bearer " + expected):
+        raise HTTPException(401, "Acceso no autorizado.")
+    body = await file.read(5_000_001)
+    if len(body) > 5_000_000:
+        raise HTTPException(413, "Documento demasiado grande.")
+    try:
+        name = (file.filename or "").lower()
+        if name.endswith(".pdf") and body.startswith(b"%PDF"):
+            reader = PdfReader(BytesIO(body))
+            if len(reader.pages) > 100 or reader.is_encrypted:
+                raise ValueError("PDF no admitido")
+            text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        elif name.endswith(".docx"):
+            with ZipFile(BytesIO(body)) as archive:
+                info = archive.getinfo("word/document.xml")
+                if info.file_size > 10_000_000:
+                    raise ValueError("Documento demasiado grande")
+                root = ElementTree.fromstring(archive.read(info))
+            namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+            text = "\n".join("".join(node.text or "" for node in paragraph.iter(namespace + "t")) for paragraph in root.iter(namespace + "p"))
+        elif name.endswith(".txt"):
+            text = body.decode("utf-8")
+        else:
+            raise ValueError("Formato no admitido")
+        text = text.strip()
+        if not text or len(text) > 200_000:
+            raise ValueError("Texto vacío o demasiado extenso")
+        return {"text": text}
+    except Exception as error:
+        raise HTTPException(422, "No se pudo extraer texto válido del documento.") from error
 
 
 @app.post("/audio/transcriptions")

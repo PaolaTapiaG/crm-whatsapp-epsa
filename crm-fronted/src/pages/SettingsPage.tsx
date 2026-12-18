@@ -5,6 +5,8 @@ import { api } from '../services/api';
 import { prepareProfilePhoto } from '../lib/prepareProfilePhoto';
 import { useAuth } from '../context/AuthContext';
 import TeamAccessSection from '../components/settings/TeamAccessSection';
+import AgentProfileSection from '../components/settings/AgentProfileSection';
+import KnowledgeSection from '../components/settings/KnowledgeSection';
 
 type Settings = {
   model: string;
@@ -64,7 +66,7 @@ const fieldClass =
 const sectionClass = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-sm';
 
 const SettingsPage: React.FC = () => {
-  const { enabled: authEnabled } = useAuth();
+  const { enabled: authEnabled, user } = useAuth();
   const [settings, setSettings] = useState<Settings>(settingsDefaults);
   const [profile, setProfile] = useState<WhatsAppProfile>(profileDefaults);
   const [profilePhoto, setProfilePhoto] = useState<File | undefined>();
@@ -306,6 +308,8 @@ const SettingsPage: React.FC = () => {
         </div>
 
         {authEnabled && <TeamAccessSection />}
+        {user?.role === 'admin' && <AgentProfileSection />}
+        {user?.role === 'admin' && <KnowledgeSection />}
 
         <div className="mt-6 grid gap-6 md:grid-cols-2">
           <section className={sectionClass}>

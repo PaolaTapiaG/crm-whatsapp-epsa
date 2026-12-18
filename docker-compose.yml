@@ -10,3 +10,36 @@ services:
       PORT: 8000
     ports:
       - "8000:8000"
+  ai:
+    build: ./ai-service
+    environment:
+      AGENT_AI_TOKEN: ${AGENT_AI_TOKEN:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      AGENT_CHECKPOINT_DSN: postgresql://epsa:${DEV_POSTGRES_PASSWORD:?Set DEV_POSTGRES_PASSWORD}@postgres:5432/epsa
+      AGENT_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8001:8001"
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: epsa
+      POSTGRES_USER: epsa
+      POSTGRES_PASSWORD: ${DEV_POSTGRES_PASSWORD:?Set DEV_POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U epsa -d epsa"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - agent-postgres:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - agent-redis:/data
+volumes:
+  agent-postgres:
+  agent-redis:

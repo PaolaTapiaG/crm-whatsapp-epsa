@@ -28,13 +28,13 @@ class WhatsAppService
     {
         $connection = WhatsAppQueue::connection();
         $atomic = WhatsAppQueue::sharesTransaction($connection);
-        $process = in_array(config('agent.mode'), ['legacy', 'supervised', 'autonomous'], true);
+        $process = in_array(\App\Models\AgentProfile::mode(), ['legacy', 'supervised', 'semi_autonomous', 'autonomous'], true);
         $receipt = DB::transaction(function () use ($data, $connection, $atomic, $process): array {
             $receipt = $this->ingestIncomingMessage($data + ['queue_pending' => $process && !$atomic]);
             $queued = $process && !$receipt['duplicate'] && $atomic;
             if ($queued) {
                 ProcessMessageJob::dispatch($data + ['stored_message_id' => $receipt['message_id']])
-                    ->onConnection($connection)->beforeCommit();
+                    ->onConnection($connection)->delay(now()->addSeconds($this->groupDelay($data)))->beforeCommit();
             }
 
             return $receipt + ['queued' => $queued];
@@ -48,7 +48,7 @@ class WhatsAppService
                     return false;
                 }
                 ProcessMessageJob::dispatch($data + ['stored_message_id' => $message->id])
-                    ->onConnection($connection)->beforeCommit();
+                    ->onConnection($connection)->delay(now()->addSeconds($this->groupDelay($data)))->beforeCommit();
                 $metadata = $message->metadata;
                 unset($metadata['queue_pending']);
                 $message->update(['metadata' => $metadata]);
@@ -58,6 +58,12 @@ class WhatsAppService
         }
 
         return $receipt;
+    }
+
+    private function groupDelay(array $data): int
+    {
+        return empty($data['media_id']) && \App\Models\AgentProfile::mode() !== 'legacy'
+            ? max(0, min(10, config('agent.group_seconds'))) : 0;
     }
 
     /**

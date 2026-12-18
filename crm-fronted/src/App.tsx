@@ -22,7 +22,7 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { status, enabled, user, refresh } = useAuth();
   if (status === 'loading') return <div className="flex min-h-[100dvh] items-center justify-center bg-[var(--color-background)] text-[var(--color-text)]">Cargando CRM...</div>;
-  if (status === 'error') return <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-[var(--color-background)] text-[var(--color-text)]"><p>No se pudo comprobar el acceso.</p><button type="button" onClick={refresh} className="rounded-lg bg-[var(--color-primary)] px-4 py-2 text-white">Reintentar</button></div>;
+  if (status === 'error') return <LoginPage connectionUnavailable onRetry={refresh} />;
   if (enabled && !user) return <LoginPage />;
   return <>{children}</>;
 };

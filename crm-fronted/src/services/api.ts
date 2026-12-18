@@ -98,7 +98,10 @@ export const api = {
     return response.data.data;
   },
   async getAuthSession(): Promise<{ enabled: boolean; user: CrmUser | null }> {
-    const response = await axios.get(`${V1_URL}/auth/session`);
+    const response = await axios.get(`${V1_URL}/auth/session`, { timeout: 12000 });
+    if (typeof response.data?.enabled !== 'boolean') {
+      throw new Error('Respuesta de sesión inválida');
+    }
     return response.data;
   },
 

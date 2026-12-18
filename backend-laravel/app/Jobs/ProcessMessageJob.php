@@ -35,7 +35,7 @@ class ProcessMessageJob implements ShouldQueue
 
     public function middleware(): array
     {
-        $key = $this->payload['message_id'] ?? $this->payload['from'] ?? uniqid('message-', true);
+        $key = $this->payload['from'] ?? $this->payload['message_id'] ?? uniqid('message-', true);
 
         return [(new WithoutOverlapping('whatsapp-message:' . $key))->releaseAfter(10)->expireAfter(120)];
     }
@@ -46,13 +46,13 @@ class ProcessMessageJob implements ShouldQueue
     public function handle(WhatsAppService $whatsApp, WhatsAppAPIService $whatsAppApi): void
     {
         $messageId = $this->payload['message_id'] ?? null;
-        $mode = (string) config('agent.mode');
+        $mode = \App\Models\AgentProfile::mode();
         if ($mode !== 'legacy') {
-            if (in_array($mode, ['supervised', 'autonomous'], true) && !empty($this->payload['stored_message_id'])) {
+            if (in_array($mode, ['supervised', 'semi_autonomous', 'autonomous'], true) && !empty($this->payload['stored_message_id'])) {
                 $message = Message::find($this->payload['stored_message_id']);
                 if ($message) {
                     $draft = app(AgentService::class)->process($message, $mode);
-                    if ($draft && $mode === 'autonomous') {
+                    if ($draft && ($mode === 'autonomous' || ($mode === 'semi_autonomous' && in_array($draft->action, ['greet', 'clarify', 'search_knowledge'], true)))) {
                         app(AgentDraftDelivery::class)->deliver($draft);
                     }
                 }

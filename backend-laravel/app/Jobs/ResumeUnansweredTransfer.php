@@ -23,7 +23,10 @@ class ResumeUnansweredTransfer implements ShouldQueue
             $transfer = Message::find($this->transferId);
             if (!$transfer) return;
             $chat = Conversation::with('client')->lockForUpdate()->find($transfer->conversation_id);
-            if (!$chat || $chat->channel !== 'whatsapp' || $chat->status !== 'transferred') return;
+            if (!$chat || $chat->channel !== 'whatsapp' || $chat->status !== 'transferred' || $chat->assigned_to !== null) return;
+            if (in_array(\App\Models\AgentProfile::mode(), ['off', 'supervised'], true)) return;
+            $lastInbound = $chat->messages()->fromUser()->latest('id')->first();
+            if (!$lastInbound || $lastInbound->created_at->lt(now()->subHours(24))) return;
             $later = $chat->messages()->where('id', '>', $transfer->id);
             if ((clone $later)->where('sender', 'human')->where('internal', false)->exists()
                 || (clone $later)->where('metadata->type', 'transfer')->exists()) return;

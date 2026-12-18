@@ -57,3 +57,12 @@ def test_transcription_forwards_ogg_and_rejects_other_formats(inference):
     assert response.json() == {"text": "Consulta de prueba"}
     assert len(requests) == 1
     assert b'name="language"' in requests[0].content
+
+
+def test_document_extraction_requires_auth_and_valid_content(inference):
+    client, _ = inference
+    url = "/documents/extract"
+    files = {"file": ("reglamento.txt", b"Horario de prueba", "text/plain")}
+    assert client.post(url, files=files).status_code == 401
+    assert client.post(url, files=files, headers={"Authorization": "Bearer internal-test"}).json()["text"] == "Horario de prueba"
+    assert client.post(url, files={"file": ("bad.pdf", b"invalid", "application/pdf")}, headers={"Authorization": "Bearer internal-test"}).status_code == 422

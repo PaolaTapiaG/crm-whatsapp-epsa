@@ -116,11 +116,11 @@ class WhatsAppController extends Controller
                     continue;
                 }
 
-                $mode = config('agent.mode');
+                $mode = \App\Models\AgentProfile::mode();
                 if ($mode !== 'legacy') {
                     $ingested = $this->whatsAppService->ingestIncomingMessage($incomingData);
                     $stored = Message::find($ingested['message_id']);
-                    $draft = $stored && in_array($mode, ['supervised', 'autonomous'], true)
+                    $draft = $stored && in_array($mode, ['supervised', 'semi_autonomous', 'autonomous'], true)
                         ? app(AgentService::class)->process($stored, 'supervised')
                         : null;
                     $results[] = ['success' => true, 'response' => $draft?->body, 'draft_id' => $draft?->id];
@@ -234,7 +234,7 @@ class WhatsAppController extends Controller
 
                         $media = $message[$type] ?? [];
                         $mediaId = in_array($type, ['image', 'document', 'audio'], true) ? ($media['id'] ?? null) : null;
-                        if ($type === 'audio' && config('agent.mode') === 'legacy' && config('crm.collections_enabled')) {
+                        if ($type === 'audio' && \App\Models\AgentProfile::mode() === 'legacy' && config('crm.collections_enabled')) {
                             continue;
                         }
                         if ($mediaId && $text === '') {
@@ -367,7 +367,7 @@ class WhatsAppController extends Controller
      */
     public function status()
     {
-        $agentMode = config('agent.mode');
+        $agentMode = \App\Models\AgentProfile::mode();
         $usingAgent = in_array($agentMode, ['supervised', 'autonomous'], true);
         $legacyProvider = env('AI_PROVIDER', 'groq');
         return response()->json([
