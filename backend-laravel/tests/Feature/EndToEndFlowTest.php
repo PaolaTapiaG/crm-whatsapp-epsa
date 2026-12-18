@@ -30,6 +30,21 @@ class EndToEndFlowTest extends TestCase
         config(['services.crm.api_token' => 'test-crm-token']);
     }
 
+    public function test_short_confirmation_keeps_registered_full_name(): void
+    {
+        Http::fake();
+        $client = Client::factory()->create(['name' => 'Mirtha Aguilera', 'metadata' => []]);
+        $chat = Conversation::factory()->create(['client_id' => $client->id, 'status' => 'active']);
+        $send = fn ($text) => app(WhatsAppService::class)->processIncomingMessage([
+            'from' => $client->whatsapp_number, 'text' => $text,
+            'message_id' => 'test-name-'.$text, 'session_id' => $chat->session_id,
+        ]);
+        $this->assertStringContainsString('inteligencia artificial', $send('Hol')['response']);
+        $this->assertStringContainsString('Mirtha Aguilera', $send('Sí')['response']);
+        $this->assertTrue($client->fresh()->metadata['name_confirmed']);
+        Http::assertNothingSent();
+    }
+
     public function test_menu_is_deterministic_and_does_not_call_groq(): void
     {
         Http::fake();
@@ -112,6 +127,37 @@ class EndToEndFlowTest extends TestCase
         $this->assertSame('CONSULTAR_SALDO', $result['analysis']['intent']);
         $this->assertStringContainsString('87.50', $result['response']);
         Http::assertNothingSent();
+    }
+
+    public function test_unanswered_transfer_runs_after_five_minutes_without_another_inbound_message(): void
+    {
+        $this->freezeSecond();
+        Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid-followup']]])]);
+        config(['queue.default' => 'database', 'whatsapp.outbound_connection' => 'database',
+            'whatsapp.phone_number_id' => 'test-phone', 'whatsapp.access_token' => 'test-token',
+            'whatsapp.development_mode' => false]);
+        $client = Client::factory()->create(['metadata' => ['name_confirmed' => true]]);
+        $chat = Conversation::factory()->create(['client_id' => $client->id, 'channel' => 'whatsapp', 'status' => 'active']);
+        $start = hrtime(true);
+        app(WhatsAppService::class)->processIncomingMessage([
+            'from' => $client->whatsapp_number, 'session_id' => $chat->session_id,
+            'text' => 'quiero hablar con una persona', 'message_id' => 'wamid-wait-test',
+        ]);
+        fwrite(STDERR, sprintf("Procesamiento local de la transferencia: %.1f ms\n", (hrtime(true) - $start) / 1e6));
+        $queue = app('queue')->connection('database');
+        $this->travel(299)->seconds();
+        $this->assertNull($queue->pop('whatsapp'));
+        $this->assertSame('transferred', $chat->fresh()->status);
+        $this->travel(1)->seconds();
+        $resume = $queue->pop('whatsapp');
+        $this->assertNotNull($resume);
+        $resume->fire();
+        $this->assertSame('active', $chat->fresh()->status);
+        $send = $queue->pop(config('whatsapp.outbound_queue'));
+        $this->assertNotNull($send);
+        $send->fire();
+        Http::assertSent(fn ($request) => str_contains($request['text']['body'] ?? '', 'El operador aún no ha respondido'));
+        $this->assertSame(1, $chat->messages()->where('sender', 'user')->count());
     }
 
     public function test_operator_transfer_stops_automatic_responses(): void

@@ -217,6 +217,8 @@ class ConversationManager
             'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ñ' => 'n',
         ])));
 
+        $text = preg_replace('/\b(?:cuere|cu erre|cu er re)\b/u', 'qr', $text);
+        if ($text === 'hol') $text = 'hola';
         return trim(preg_replace(
             [
                 '/\bola\b/', '/\bkiero\b/', '/\bki[e]?ro\b/', '/\bsaver\b/',
@@ -430,11 +432,10 @@ class ConversationManager
         $greeting = '¡Hola! 👋';
         if ($client->name) {
             $nombre = explode(' ', trim($client->name))[0];
-            $tratamiento = $this->getTratamiento($client->name);
-            $greeting = "¡Hola {$tratamiento} {$nombre}! 👋";
+            $greeting = "¡Hola, {$nombre}!";
         }
 
-        return $greeting . " Bienvenido al servicio de agua.\n\n" . self::menuText();
+        return $greeting . " Soy el asistente de IA de EPSA El Portillo. Puedes contarme qué necesitas o elegir una opción.\n\n" . self::menuText();
     }
 
     private function getTratamiento(string $name): string
@@ -811,12 +812,14 @@ class ConversationManager
         ]);
         ConversationStatusChanged::dispatch($conversation->fresh());
 
-        Message::create([
+        $transfer = Message::create([
             'conversation_id' => $conversation->id,
             'sender' => 'system',
             'text' => 'Conversación enviada a operador: ' . $reason,
             'metadata' => ['type' => 'transfer', 'reason' => $reason],
         ]);
+        \App\Jobs\ResumeUnansweredTransfer::dispatch($transfer->id)
+            ->onConnection(\App\Services\WhatsAppQueue::connection())->onQueue('whatsapp')->delay(now()->addMinutes(5))->afterCommit();
     }
 
     /**
@@ -824,24 +827,7 @@ class ConversationManager
      */
     private function handleHablarOperador(Conversation $conversation)
     {
-        // Transferir conversación
-        $conversation->update([
-            'status' => 'transferred',
-            'priority' => 'high',
-            'context' => array_merge($conversation->context ?? [], [
-                'waiting_for' => null,
-                'operator_required' => true,
-                'operator_reason' => 'solicitud_usuario',
-            ]),
-        ]);
-        ConversationStatusChanged::dispatch($conversation->fresh());
-        
-        Message::create([
-            'conversation_id' => $conversation->id,
-            'sender' => 'system',
-            'text' => 'Conversación transferida a operador humano',
-            'metadata' => ['type' => 'transfer']
-        ]);
+        $this->transferToOperator($conversation, 'solicitud_usuario');
         
         $response = "👤 *TRANSFERENCIA A OPERADOR*\n\n";
         $response .= "Te conectaré con un operador humano.\n";

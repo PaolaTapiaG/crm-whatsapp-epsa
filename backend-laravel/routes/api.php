@@ -103,6 +103,11 @@ Route::prefix('v1')->group(function () {
         Route::post('/intake', [OfficeIntakeController::class, 'store']);
         Route::post('/conversation/{conversation}/ticket', [TicketAttentionController::class, 'fromChat'])->whereNumber('conversation');
         Route::get('/pending', [OperatorController::class, 'pending']);
+        Route::get('/push/key', function (\Illuminate\Http\Request $request) {
+            abort_unless($request->user(), 403);
+            return ['key' => \App\Services\OperatorPush::keys()['publicKey']];
+        });
+        Route::post('/push', [\App\Services\OperatorPush::class, 'register']);
         Route::get('/conversation/{conversationId}/messages', [OperatorController::class, 'messages']);
         Route::post('/conversation/{conversationId}/assign', [OperatorController::class, 'assign']);
         Route::get('/media/{mediaId}', [OperatorController::class, 'media']);

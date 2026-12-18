@@ -20,6 +20,7 @@ export const useConversations = ({
   const loadingRef = useRef(false);
   const etag = useRef<string>();
   const latestInboundRef = useRef<Map<number, number> | null>(null);
+  const transferredRef = useRef(new Set<number>());
   const onNewMessageRef = useRef(onNewMessage);
   onNewMessageRef.current = onNewMessage;
 
@@ -37,11 +38,13 @@ export const useConversations = ({
       next.forEach((conversation: Conversation) => {
         const inboundId = Number(conversation.latest_inbound_id || 0);
         seen.set(conversation.id, inboundId);
-        if (latestInboundRef.current && inboundId > (latestInboundRef.current.get(conversation.id) || 0)) {
+        const newTransfer = conversation.status === 'transferred' && !transferredRef.current.has(conversation.id);
+        if (latestInboundRef.current && (newTransfer || inboundId > (latestInboundRef.current.get(conversation.id) || 0))) {
           onNewMessageRef.current?.(conversation);
         }
       });
       latestInboundRef.current = seen;
+      transferredRef.current = new Set(next.filter((c: Conversation) => c.status === 'transferred').map((c: Conversation) => c.id));
 
       const ordered = [...next].sort(
         (a, b) => conversationActivityTime(b) - conversationActivityTime(a)
@@ -62,7 +65,7 @@ export const useConversations = ({
   }, []);
 
   useEffect(() => {
-    const sync = () => { if (!document.hidden) void load(); };
+    const sync = () => { void load(); };
     sync();
     const timer = window.setInterval(sync, pollMs);
     document.addEventListener('visibilitychange', sync);

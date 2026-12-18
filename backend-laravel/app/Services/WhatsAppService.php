@@ -391,7 +391,19 @@ class WhatsAppService
         }
 
         if (($context['waiting_for'] ?? null) === 'name') {
-            $name = $this->cleanPersonName($text);
+            $answer = trim($this->normalizeText($text), " !.,¿?¡");
+            $confirmed = filled($client->name) && in_array($answer, ['si', 'correcto', 'asi es', 'si correcto', 'si es correcto', 'exacto'], true);
+            $name = $confirmed ? $client->name : $this->cleanPersonName($text);
+            if (!$confirmed && in_array($answer, ['si', 'no', 'incorrecto', 'correcto', 'hola', 'hol'], true)) {
+                return '¿Me indicas tu nombre y apellido, por favor?';
+            }
+            if (!$confirmed && !str_contains($name, ' ') && mb_strlen($name) >= 2) {
+                if (empty($context['given_name'])) {
+                    $conversation->update(['context' => array_merge($context, ['given_name' => $name])]);
+                    return "Gracias, {$name}. ¿Cuál es tu apellido?";
+                }
+                $name = $context['given_name'].' '.$name;
+            }
             if (mb_strlen($name) < 3) {
                 return 'Por favor indiqueme su nombre completo para continuar.';
             }
@@ -405,6 +417,7 @@ class WhatsAppService
                 'context' => array_merge($context, [
                     'waiting_for' => null,
                     'menu_shown' => true,
+                    'given_name' => null,
                 ]),
             ]);
 
@@ -419,7 +432,7 @@ class WhatsAppService
                 ]),
             ]);
 
-            return 'Antes de enviarte el menu de atencion, por favor escribe tu nombre completo.';
+            return 'Hola, soy el asistente de inteligencia artificial de EPSA El Portillo. ¿Me dices tu nombre y apellido?';
         }
 
         $conversation->update([
@@ -429,7 +442,7 @@ class WhatsAppService
             ]),
         ]);
 
-        return "Tenemos registrado el nombre \"{$client->name}\". Si es correcto, escribelo otra vez para confirmarlo. Si esta mal, escribe tu nombre completo correcto.";
+        return "Hola, soy el asistente de inteligencia artificial de EPSA El Portillo. ¿Tu nombre es {$client->name}? Puedes decirme que sí o escribirme el nombre correcto.";
     }
 
     private function handleNameChangeCommand(Client $client, Conversation $conversation, string $text): ?string

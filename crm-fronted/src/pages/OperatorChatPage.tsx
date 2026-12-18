@@ -96,6 +96,16 @@ const OperatorChatPage: React.FC = () => {
     setSoundEnabled(true);
     localStorage.setItem('water-crm-sound', 'on');
     const permission = await requestNotificationPermission();
+    if (permission === 'granted' && 'serviceWorker' in navigator && /Android/i.test(navigator.userAgent)) {
+      try {
+        const { enableOperatorPush } = await import('../lib/operatorPush');
+        await enableOperatorPush();
+        setNotice('Avisos push registrados para esta sesión. Enviando una alerta de prueba.');
+      } catch {
+        setNotice('No se pudo registrar este teléfono para avisos push. Comprueba la sesión y vuelve a activar las notificaciones.');
+      }
+      return;
+    }
     if (permission === 'granted' || permission === 'unsupported') {
       notifyOperator(
         'Notificaciones activadas',
@@ -128,8 +138,10 @@ const OperatorChatPage: React.FC = () => {
     reload: reloadConversations,
   } = useConversations({
     onNewMessage: (conversation) => {
+      const title = conversation.status === 'transferred' ? 'Se necesita un operador' : 'Nuevo mensaje recibido';
+      setNotice(title + ' · ' + (conversation.client?.name || 'Cliente'));
       notifyOperator(
-        'Nuevo mensaje recibido',
+        title,
         `${conversation.client?.name || 'Cliente'}: ${
           conversation.last_message?.text?.slice(0, 80) || ''
         }`,
