@@ -3,6 +3,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { PushNotifications } from '@capacitor/push-notifications';
 import axios from 'axios';
 import { API_BASE_URL } from '../config/api';
+import { currentOperatorToken } from './operatorSession';
 
 const endpoint = `${API_BASE_URL}/operator/push/android`;
 const channelId = 'epsa-operator-push';
@@ -47,7 +48,7 @@ function setupListeners(): Promise<void> {
 
 export async function enableAndroidPush(test = false): Promise<void> {
   if (!isAndroidApp()) return;
-  const session = sessionStorage.getItem('water-crm-session');
+  const session = currentOperatorToken();
   if (!session) throw new Error('Inicia sesión para recibir avisos.');
   if (registration) return registration;
   currentSession = session;
@@ -83,7 +84,7 @@ export async function enableAndroidPush(test = false): Promise<void> {
 
 export async function disableAndroidPush(): Promise<void> {
   if (registration) await registration;
-  const session = currentSession || sessionStorage.getItem('water-crm-session');
+  const session = currentSession || currentOperatorToken();
   const token = registeredToken;
   if (session && token) await axios.delete(endpoint, { data: { token }, headers: { Authorization: `Bearer ${session}` } });
   await PushNotifications.unregister();

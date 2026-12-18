@@ -5,12 +5,14 @@ import type { Conversation } from '../../lib/constants';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { channelLabel, isManualConversation, phoneHref } from '../../lib/format';
+import { ContactNameEditor } from '../ContactNameEditor';
 
 interface Props {
   conversation: Conversation;
   onClose: () => void;
   onRequestClose: () => void;
   onAssign: (userId: number | null) => void;
+  onContactRenamed: (name: string) => void;
 }
 
 export const ClientPanel: React.FC<Props> = ({
@@ -18,6 +20,7 @@ export const ClientPanel: React.FC<Props> = ({
   onClose,
   onRequestClose,
   onAssign,
+  onContactRenamed,
 }) => {
   const { enabled } = useAuth();
   const [team, setTeam] = useState<Array<{ id: number; name: string }>>([]);
@@ -59,6 +62,7 @@ export const ClientPanel: React.FC<Props> = ({
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+          <ContactNameEditor key={conversation.client_id} id={conversation.client_id} name={conversation.client?.name} onSaved={onContactRenamed} />
           {conversation.client?.phone || conversation.client?.whatsapp_number ? <div className="grid grid-cols-2 gap-2">
             {conversation.client?.whatsapp_number && <a href={`https://wa.me/${conversation.client.whatsapp_number.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="flex flex-col items-center gap-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-3 text-xs font-semibold text-[var(--color-text)] hover:text-[var(--color-primary)]"><MessageCircle className="h-4 w-4" />WhatsApp</a>}
             <a href={phoneHref(conversation.client.phone || conversation.client.whatsapp_number)} className="flex flex-col items-center gap-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-3 text-xs font-semibold text-[var(--color-text)] hover:text-[var(--color-primary)]"><Phone className="h-4 w-4" />Llamar</a>

@@ -42,7 +42,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
     if (!isAndroidApp()) return;
-    if (user && androidPushPreferred()) void enableAndroidPush().catch(() => {});
+    if (user && (androidPushPreferred() || localStorage.getItem('water-crm-sound') !== 'off')) void enableAndroidPush().catch(() => {});
     if (!user) clearAndroidPushSession();
   }, [user]);
 

@@ -51,7 +51,7 @@ const OperatorChatPage: React.FC = () => {
   /* ------------------------------------------------------------------ */
   /* Layout                                                              */
   /* ------------------------------------------------------------------ */
-  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 1024);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem('water-crm-sidebar') === 'collapsed'
   );
@@ -62,7 +62,7 @@ const OperatorChatPage: React.FC = () => {
 
   useEffect(() => {
     const onResize = () => {
-      setIsMobile(window.innerWidth < 768);
+      setIsMobile(window.innerWidth < 1024);
       setShowClientPanel(window.innerWidth >= 1280);
     };
     window.addEventListener('resize', onResize);
@@ -146,6 +146,7 @@ const OperatorChatPage: React.FC = () => {
   /* ------------------------------------------------------------------ */
   const {
     conversations,
+    setConversations,
     active,
     setActive,
     counts,
@@ -164,6 +165,15 @@ const OperatorChatPage: React.FC = () => {
       );
     },
   });
+
+  const contactRenamed = (name: string) => {
+    if (!active?.client_id) return;
+    const update = (conversation: Conversation) => conversation.client_id === active.client_id ? { ...conversation, client: { ...conversation.client, name } } : conversation;
+    setConversations(current => current.map(update));
+    setActive(update(active));
+    setNotice('Nombre actualizado correctamente.');
+    void reloadConversations();
+  };
 
   const {
     messages,
@@ -436,6 +446,7 @@ const OperatorChatPage: React.FC = () => {
     <div className="crm-workspace min-h-screen bg-[var(--color-background)] text-[var(--color-text)]">
       <AdminSidebar
         onOpenIntake={() => setIntakeOpen(true)}
+        chatResponsive
         collapsed={sidebarCollapsed}
         onToggle={toggleSidebar}
         mobileOpen={mobileSidebarOpen}
@@ -482,6 +493,7 @@ const OperatorChatPage: React.FC = () => {
           onOpenMenu={() => setMobileSidebarOpen(true)}
           notice={notice}
           onDismissNotice={() => setNotice('')}
+          onContactRenamed={contactRenamed}
         />
       ) : (
         <main
@@ -499,7 +511,7 @@ const OperatorChatPage: React.FC = () => {
                 >
                   <Menu className="h-4 w-4" />
                 </button>
-                <div className="relative hidden min-w-[340px] md:block lg:min-w-[520px]">
+                <div className="relative hidden w-[min(32vw,520px)] min-w-0 lg:block">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
                   <input
                     value={query}
@@ -581,8 +593,8 @@ const OperatorChatPage: React.FC = () => {
               <div
                 className={`grid h-full min-h-0 grid-rows-[minmax(0,1fr)] ${
                   showClientPanel
-                    ? 'grid-cols-[minmax(0,380px)_minmax(0,1fr)_320px]'
-                    : 'grid-cols-[minmax(0,380px)_minmax(0,1fr)]'
+                    ? 'grid-cols-[minmax(0,28%)_minmax(0,1fr)_minmax(0,28%)]'
+                    : 'grid-cols-[minmax(0,35%)_minmax(0,1fr)]'
                 }`}
               >
                 <ConversationList
@@ -690,6 +702,7 @@ const OperatorChatPage: React.FC = () => {
                     onClose={() => setShowClientPanel(false)}
                     onRequestClose={requestClose}
                     onAssign={assignConversation}
+                    onContactRenamed={contactRenamed}
                   />
                 )}
               </div>

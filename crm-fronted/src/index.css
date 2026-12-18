@@ -61,6 +61,18 @@
   color: var(--text-primary);
 }
 
+.crm-mobile-shell {
+  height: 100vh;
+  height: 100dvh;
+  height: var(--crm-viewport-height, 100dvh);
+}
+
+@media (max-width: 1023px) {
+  .crm-mobile-shell header { max-width: 100%; }
+  .crm-mobile-shell input, .crm-mobile-shell textarea, .crm-mobile-shell select { min-width: 0; }
+  .crm-mobile-shell textarea { font-size: 16px; }
+}
+
 @layer components {
   .water-drop-marker {
     align-items: center;

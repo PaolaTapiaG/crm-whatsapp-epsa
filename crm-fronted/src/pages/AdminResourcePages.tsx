@@ -3,6 +3,7 @@ import { Download, Eye, Filter, Import, MoreHorizontal, Plus, Search, Users } fr
 import { api } from '../services/api';
 import AdminSidebar from '../components/AdminSidebar';
 import { initials } from '../lib/format';
+import { ContactNameEditor } from '../components/ContactNameEditor';
 
 type Resource = 'clients' | 'conversations' | 'tickets';
 
@@ -149,7 +150,8 @@ const AdminResourcePages: React.FC<{ resource: Resource }> = ({ resource }) => {
               <div className="p-10 text-center text-sm text-[var(--color-text-muted)]">{loading ? 'Cargando registros...' : loadError ? 'Registros no disponibles.' : 'No hay registros para mostrar.'}</div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px] text-left text-sm">
+                {resource === 'clients' && <div className="divide-y divide-[var(--color-border)] lg:hidden">{filtered.map(item => <article key={item.id} className="flex min-w-0 items-start gap-3 p-4"><Avatar name={item.name} /><div className="min-w-0 flex-1"><p className="break-words font-semibold">{item.name || 'Sin nombre'}</p><p className="break-words text-sm text-[var(--color-text-muted)]">{item.whatsapp_number || item.phone || 'Sin teléfono'}</p><ContactNameEditor id={item.id} name={item.name} onSaved={name => setData(current => current.map(contact => contact.id === item.id ? { ...contact, name } : contact))} /></div><Status value={item.status} /></article>)}</div>}
+                <table className={`w-full min-w-[900px] text-left text-sm ${resource === 'clients' ? 'hidden lg:table' : ''}`}>
                   <thead className="border-b border-[var(--color-border)] bg-[var(--color-background)] text-xs text-[var(--color-text-muted)]">
                     <tr>
                       {(resource === 'clients'
@@ -165,7 +167,7 @@ const AdminResourcePages: React.FC<{ resource: Resource }> = ({ resource }) => {
                   <tbody className="divide-y divide-[var(--color-border)]">
                     {filtered.map((item, index) => (
                       <tr key={item.id || index} className="hover:bg-[var(--color-background)]">
-                        {resource === 'clients' && <ClientRow item={item} />}
+                        {resource === 'clients' && <ClientRow item={item} onSaved={name => setData(current => current.map(contact => contact.id === item.id ? { ...contact, name } : contact))} />}
                         {resource === 'conversations' && <ConversationRow item={item} />}
                         {resource === 'tickets' && <TicketRow item={item} />}
                       </tr>
@@ -188,7 +190,7 @@ const ToolbarButton: React.FC<{ icon: React.ElementType; label: string }> = ({ i
   </button>
 );
 
-const ClientRow: React.FC<{ item: any }> = ({ item }) => (
+const ClientRow: React.FC<{ item: any; onSaved: (name: string) => void }> = ({ item, onSaved }) => (
   <>
     <td className="px-5 py-4">
       <div className="flex items-center gap-3">
@@ -204,7 +206,7 @@ const ClientRow: React.FC<{ item: any }> = ({ item }) => (
     <td className="px-5 py-4"><p className="font-semibold">{formatDate(item.last_interaction_at)}</p><p className="max-w-[220px] truncate text-xs text-[var(--color-text-muted)]">{item.last_message || 'Sin actividad reciente'}</p></td>
     <td className="px-5 py-4"><Status value={item.status} /></td>
     <td className="px-5 py-4">{item.responsible || 'Sin asignar'}</td>
-    <td className="px-5 py-4"><RowActions /></td>
+    <td className="px-5 py-4"><ContactNameEditor id={item.id} name={item.name} onSaved={onSaved} /></td>
   </>
 );
 

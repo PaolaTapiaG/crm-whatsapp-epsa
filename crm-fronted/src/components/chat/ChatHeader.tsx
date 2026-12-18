@@ -26,12 +26,12 @@ export const ChatHeader: React.FC<Props> = ({
     .toUpperCase();
 
   return (
-    <div className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4">
-      <button type="button" onClick={onToggleClientPanel} className="flex items-center gap-3 text-left">
+    <div className="flex min-w-0 items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-3">
+      <button type="button" onClick={onToggleClientPanel} className="flex min-w-0 flex-1 items-center gap-2 text-left">
         <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-[var(--color-primary-soft)] text-sm font-black text-[var(--color-primary)] ring-1 ring-[var(--color-primary-border)]">
           {initials}
         </div>
-        <div>
+        <div className="min-w-0">
           <h2 className="max-w-[220px] truncate text-base font-semibold text-[var(--color-text)]">
             {conversation.client?.name || 'Nombre pendiente'}
           </h2>
@@ -46,7 +46,7 @@ export const ChatHeader: React.FC<Props> = ({
           </div>
         </div>
       </button>
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1">
         {onAssignMe && <button type="button" onClick={onAssignMe} title="Tomar conversación" className="hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] p-2 text-[var(--color-text-muted)] hover:text-[var(--color-primary)] lg:block"><UserCheck className="h-4 w-4" /></button>}
         <button
           onClick={onToggleSearch}

@@ -14,6 +14,7 @@ import { ConversationItem } from './ConversationItem';
 import { MessageBubble } from './MessageBubble';
 import { AgentDraftPanel } from './AgentDraftPanel';
 import { channelLabel, conversationChannel, isManualConversation, phoneHref } from '../../lib/format';
+import { ContactNameEditor } from '../ContactNameEditor';
 
 interface Props {
   mobileView: MobileView;
@@ -50,6 +51,7 @@ interface Props {
   team: Array<{ id: number; name: string }>;
   notice: string;
   onDismissNotice: () => void;
+  onContactRenamed: (name: string) => void;
 }
 
 const initials = (name?: string) =>
@@ -107,6 +109,18 @@ export const MobileLayout: React.FC<Props> = (props) => {
   const previousMessageRef = useRef<number | undefined>();
   const atBottomRef = useRef(true);
   useEffect(() => {
+    const viewport = window.visualViewport;
+    const update = () => document.documentElement.style.setProperty('--crm-viewport-height', `${viewport?.height ?? window.innerHeight}px`);
+    update();
+    viewport?.addEventListener('resize', update);
+    window.addEventListener('resize', update);
+    return () => {
+      viewport?.removeEventListener('resize', update);
+      window.removeEventListener('resize', update);
+      document.documentElement.style.removeProperty('--crm-viewport-height');
+    };
+  }, []);
+  useEffect(() => {
     const panel = messagesPanelRef.current;
     if (!panel || mobileView !== 'chat') return;
     const lastId = visibleMessages[visibleMessages.length - 1]?.id;
@@ -119,7 +133,7 @@ export const MobileLayout: React.FC<Props> = (props) => {
   }, [active?.id, messages, mobileView, chatSearch]);
 
   return (
-    <div className="h-[100svh] w-full overflow-hidden bg-[var(--color-background)] text-[var(--color-text)] md:hidden">
+    <div className="crm-mobile-shell relative h-[100dvh] w-full max-w-full overflow-hidden bg-[var(--color-background)] text-[var(--color-text)] lg:hidden">
       {notice && <div role="status" className="absolute left-3 right-3 top-[calc(8px+env(safe-area-inset-top))] z-50 flex items-start justify-between gap-3 rounded-md border border-[var(--color-primary-border)] bg-[var(--color-surface)] p-3 text-sm shadow-lg"><span>{notice}</span><button type="button" onClick={onDismissNotice} className="text-[var(--color-primary)]">Cerrar</button></div>}
       {/* ---------------------------- CHAT LIST ---------------------------- */}
       {mobileView === 'chats' && (
@@ -184,7 +198,7 @@ export const MobileLayout: React.FC<Props> = (props) => {
               ))}
             </div>
           </header>
-          <div className="flex-1 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
             {filteredConversations.map((conversation) => (
               <ConversationItem
                 key={conversation.id}
@@ -205,7 +219,7 @@ export const MobileLayout: React.FC<Props> = (props) => {
       {/* ------------------------------- CHAT ------------------------------ */}
       {mobileView === 'chat' && active && (
         <div className="flex h-full min-h-0 flex-col bg-[var(--color-chat)]">
-          <header className="flex items-center gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-[calc(12px+env(safe-area-inset-top)/2)]">
+          <header className="flex shrink-0 items-center gap-1 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-2 sm:gap-3 sm:px-3">
             <button
               type="button"
               onClick={() => setMobileView('chats')}
@@ -312,7 +326,7 @@ export const MobileLayout: React.FC<Props> = (props) => {
                 }}
                 rows={1}
                 placeholder={isManualConversation(active) ? 'Nota interna del equipo' : 'Escribe un mensaje'}
-                className="max-h-28 min-h-11 flex-1 resize-none rounded-2xl border border-[var(--color-border)] bg-[var(--color-background)] px-4 py-3 text-sm text-[var(--color-text)] outline-none placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-primary)]"
+                className="max-h-28 min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-3 text-base text-[var(--color-text)] outline-none placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-primary)]"
               />
               <button
                 type="button"
@@ -343,13 +357,14 @@ export const MobileLayout: React.FC<Props> = (props) => {
             <h2 className="text-sm font-semibold text-[var(--color-text)]">Información y acciones</h2>
             <button type="button" onClick={onOpenMenu} aria-label="Abrir menú" className="ml-auto flex h-10 w-10 items-center justify-center rounded-lg text-[var(--color-primary)]"><Menu className="h-5 w-5" /></button>
           </header>
-          <div className="flex-1 overflow-y-auto p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(16px+env(safe-area-inset-bottom))]">
             <p className="text-lg font-semibold text-[var(--color-text)]">
               {active.client?.name || 'Cliente sin nombre'}
             </p>
             <p className="mt-1 text-sm text-[var(--color-text-muted)]">
               {active.client?.phone || active.client?.whatsapp_number || 'Sin teléfono registrado'}
             </p>
+            <ContactNameEditor key={active.client_id} id={active.client_id} name={active.client?.name} onSaved={props.onContactRenamed} />
 
             {team.length > 0 && <label className="mt-5 block text-sm font-semibold text-[var(--color-text)]">Responsable<select value={active.assigned_to ?? ''} onChange={(event) => onAssign(event.target.value ? Number(event.target.value) : null)} className="mt-2 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-3 text-[var(--color-text)]"><option value="">Sin asignar</option>{team.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></label>}
 

@@ -101,7 +101,22 @@ class ClientController extends Controller
             'metadata' => 'nullable|array',
         ]);
 
-        $client->update($validated);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($client, $validated) {
+            $client = Client::query()->lockForUpdate()->findOrFail($client->id);
+            if (array_key_exists('name', $validated) && filled($validated['name'])) {
+                $validated['name'] = trim($validated['name']);
+                $validated['metadata'] = array_merge($client->metadata ?? [], $validated['metadata'] ?? [], ['name_confirmed' => true]);
+            }
+            $client->update($validated);
+            if (filled($validated['name'] ?? null)) {
+                foreach ($client->conversations()->get() as $conversation) {
+                    $context = $conversation->context ?? [];
+                    if (($context['waiting_for'] ?? null) === 'name') {
+                        $conversation->update(['context' => array_merge($context, ['waiting_for' => null, 'given_name' => null])]);
+                    }
+                }
+            }
+        });
 
         return response()->json([
             'success' => true,

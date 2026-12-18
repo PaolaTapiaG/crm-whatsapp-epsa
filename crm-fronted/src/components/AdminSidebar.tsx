@@ -44,6 +44,7 @@ interface AdminSidebarProps {
   counts?: SidebarCounts;
   operator?: OperatorProfile;
   onOpenIntake?: () => void;
+  chatResponsive?: boolean;
 }
 
 const items = [
@@ -75,6 +76,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   counts = { all: 0, pending: 0, attention: 0, active: 0, closed: 0 },
   operator = { name: 'Equipo EPSA', role: 'Operación', status: 'online' },
   onOpenIntake,
+  chatResponsive = false,
 }) => {
   const { mode, isDark, toggle } = useTheme();
   const { enabled, user, logout } = useAuth();
@@ -93,7 +95,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       )}
       <div
         aria-hidden={!isMobileOpen}
-        className={`fixed inset-0 z-30 bg-slate-950/40 backdrop-blur-sm transition md:hidden ${
+        className={`fixed inset-0 z-30 bg-slate-950/40 backdrop-blur-sm transition ${chatResponsive ? 'lg:hidden' : 'md:hidden'} ${
           isMobileOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
         }`}
         onClick={closeMobile}
@@ -102,7 +104,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] shadow-[var(--shadow-md)] transition-all duration-200 ${
           isMobileOpen ? 'translate-x-0' : '-translate-x-full'
-        } md:translate-x-0 ${compact ? 'md:w-[82px]' : 'md:w-[248px]'} w-[82vw] max-w-[292px]`}
+        } ${chatResponsive ? `lg:translate-x-0 ${compact ? 'lg:w-[82px]' : 'lg:w-[248px]'}` : `md:translate-x-0 ${compact ? 'md:w-[82px]' : 'md:w-[248px]'}`} w-[82vw] max-w-[292px]`}
       >
         <div className={`flex items-center gap-3 border-b border-[var(--color-border)] px-4 py-4 ${compact ? 'justify-center' : ''}`}>
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--color-primary)] text-white shadow-[0_10px_28px_rgba(22,199,102,0.28)]">
@@ -117,7 +119,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           {onToggle && (
             <button
               type="button"
-              className="ml-auto hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] md:flex"
+              className={`ml-auto hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] ${chatResponsive ? 'lg:flex' : 'md:flex'}`}
               onClick={onToggle}
               aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'}
             >
@@ -127,7 +129,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           {isMobileOpen && (
             <button
               type="button"
-              className="ml-auto flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] text-[var(--color-text-muted)] md:hidden"
+              className={`ml-auto flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] text-[var(--color-text-muted)] ${chatResponsive ? 'lg:hidden' : 'md:hidden'}`}
               onClick={closeMobile}
               aria-label="Cerrar menú"
             >

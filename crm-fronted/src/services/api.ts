@@ -5,10 +5,11 @@ import { API_BASE_URL } from '../config/api';
 import type { CrmUser } from '../types/auth';
 import type { Conversation, Message } from '../lib/constants';
 import type { AttentionAction, AttentionTicket } from '../lib/attention';
+import { currentOperatorToken, forgetOperatorToken, rememberOperatorToken, restoreOperatorToken } from '../lib/operatorSession';
 
 const V1_URL = API_BASE_URL;
 axios.defaults.timeout = 30000;
-const storedToken = sessionStorage.getItem('water-crm-session');
+const storedToken = currentOperatorToken();
 if (storedToken) axios.defaults.headers.common.Authorization = `Bearer ${storedToken}`;
 
 const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -50,6 +51,9 @@ export interface AgentDraft {
 }
 
 export const api = {
+  async updateClientName(id: number, name: string) {
+    return (await axios.patch(`${V1_URL}/clients/${id}`, { name })).data.data;
+  },
   async getAttentionTickets(params: Record<string, number | string>): Promise<{ data: AttentionTicket[]; current_page: number; last_page: number; total: number }> {
     return (await axios.get(`${V1_URL}/tickets`, { params })).data.data;
   },
@@ -98,7 +102,17 @@ export const api = {
     return response.data.data;
   },
   async getAuthSession(): Promise<{ enabled: boolean; user: CrmUser | null }> {
-    const response = await axios.get(`${V1_URL}/auth/session`, { timeout: 12000 });
+    const token = await restoreOperatorToken();
+    if (token) axios.defaults.headers.common.Authorization = `Bearer ${token}`;
+    let response;
+    try { response = await axios.get(`${V1_URL}/auth/session`, { timeout: 12000 }); }
+    catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 401) {
+        await forgetOperatorToken();
+        delete axios.defaults.headers.common.Authorization;
+      }
+      throw error;
+    }
     if (typeof response.data?.enabled !== 'boolean') {
       throw new Error('Respuesta de sesión inválida');
     }
@@ -108,7 +122,7 @@ export const api = {
   async login(email: string, password: string): Promise<CrmUser> {
     const response = await axios.post(`${V1_URL}/auth/login`, { email, password });
     const token = response.data.token as string;
-    sessionStorage.setItem('water-crm-session', token);
+    await rememberOperatorToken(token);
     axios.defaults.headers.common.Authorization = `Bearer ${token}`;
     return response.data.user as CrmUser;
   },
@@ -117,7 +131,7 @@ export const api = {
     try {
       await axios.post(`${V1_URL}/auth/logout`);
     } finally {
-      sessionStorage.removeItem('water-crm-session');
+      await forgetOperatorToken();
       delete axios.defaults.headers.common.Authorization;
     }
   },
