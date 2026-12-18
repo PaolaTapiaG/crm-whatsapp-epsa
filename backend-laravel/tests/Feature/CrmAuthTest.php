@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Conversation;
+use App\Models\Client;
 use App\Models\CrmAuditLog;
 use App\Models\Message;
 use App\Models\User;
@@ -58,6 +59,17 @@ class CrmAuthTest extends TestCase
         $this->withToken($token)->getJson('/api/v1/auth/users')->assertForbidden();
         $this->withToken($token)->deleteJson("/api/v1/conversations/{$conversation->id}")->assertForbidden();
         $this->assertDatabaseHas('crm_audit_logs', ['user_id' => $secretary->id, 'action' => 'POST api/v1/operator/conversation/{conversationId}/assign']);
+    }
+
+    public function test_operator_can_correct_contact_name_and_confirm_it_for_the_assistant(): void
+    {
+        $client = Client::factory()->create(['name' => 'Nombre anterior', 'metadata' => ['name_confirmed' => false, 'existing' => 'preserved']]);
+        $chat = Conversation::factory()->create(['client_id' => $client->id, 'context' => ['waiting_for' => 'name', 'given_name' => 'Anterior']]);
+        $token = app(\App\Services\CrmAuth::class)->issueToken(User::factory()->create(['role' => 'admin']));
+        $this->withToken($token)->patchJson('/api/v1/clients/'.$client->id, ['name' => 'María Pérez'])->assertOk()->assertJsonPath('data.name', 'María Pérez');
+        $this->assertTrue($client->fresh()->metadata['name_confirmed']);
+        $this->assertSame('preserved', $client->fresh()->metadata['existing']);
+        $this->assertNull($chat->fresh()->context['waiting_for']);
     }
 
     public function test_authorized_operator_can_open_whatsapp_attachment(): void
