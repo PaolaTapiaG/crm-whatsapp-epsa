@@ -124,6 +124,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/media/{mediaId}', [OperatorController::class, 'media']);
         Route::post('/send-message', [OperatorController::class, 'sendMessage']);
         Route::get('/templates', [OperatorController::class, 'templates']);
+        Route::post('/payment-qr/configure', [OperatorController::class, 'configurePaymentQr'])->middleware(RequireCrmAdmin::class);
         Route::post('/conversation/{conversation}/template', [OperatorController::class, 'sendTemplate']);
         Route::post('/conversation/{conversationId}/qr', [OperatorController::class, 'sendQr']);
         Route::post('/conversation/{conversationId}/voice', [OperatorController::class, 'sendVoice']);

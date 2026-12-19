@@ -217,6 +217,15 @@ class OperatorController extends Controller
         return response()->json(['data' => $this->whatsApp->approvedTemplates()]);
     }
 
+    public function configurePaymentQr(Request $request)
+    {
+        abort_unless($request->user()?->role === 'admin', 403);
+        $request->validate(['qr' => 'required|file|mimes:png|max:2048']);
+        $bytes = file_get_contents($request->file('qr')->getRealPath());
+        DB::table('settings')->updateOrInsert(['key' => \App\Services\PaymentQrService::KEY], ['value' => \Illuminate\Support\Facades\Crypt::encryptString($bytes), 'type' => 'encrypted', 'description' => 'QR de pago autorizado', 'updated_at' => now()]);
+        return response()->json(['configured' => true, 'sha256' => hash('sha256', $bytes)]);
+    }
+
     public function sendTemplate(Request $request, Conversation $conversation)
     {
         $this->ensureWhatsAppChannel($conversation->id);

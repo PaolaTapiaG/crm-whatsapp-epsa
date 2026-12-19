@@ -91,6 +91,25 @@ class WhatsAppAgentTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_requested_qr_is_sent_as_image_once_and_opens_an_operator_case(): void
+    {
+        config(['agent.mode' => 'semi_autonomous']);
+        \Illuminate\Support\Facades\DB::table('settings')->insert(['key' => \App\Services\PaymentQrService::KEY, 'value' => \Illuminate\Support\Facades\Crypt::encryptString('test-image'), 'type' => 'encrypted']);
+        $chat = Conversation::factory()->create(['status' => 'active', 'channel' => 'whatsapp']);
+        $chat->client()->update(['whatsapp_number' => '59170000000']);
+        $request = Message::create(['conversation_id' => $chat->id, 'sender' => 'user', 'text' => 'Me puede mandar el QR para pagar?']);
+        $whatsapp = \Mockery::mock(\App\Services\WhatsAppAPIService::class);
+        $whatsapp->shouldReceive('sendImage')->once()->andReturn(['data' => ['messages' => [['id' => 'wamid-qr-test']]], 'media_id' => '123456']);
+        $service = app(\App\Services\PaymentQrService::class);
+        $this->assertTrue($service->handle($request, $whatsapp));
+        $this->assertTrue($service->handle($request, $whatsapp));
+        $this->assertDatabaseHas('messages', ['whatsapp_message_id' => 'wamid-qr-test', 'sender' => 'bot', 'message_type' => 'image']);
+        $this->assertSame('transferred', $chat->fresh()->status);
+        $this->assertDatabaseCount('tickets', 1);
+        $proof = Message::create(['conversation_id' => $chat->id, 'sender' => 'user', 'text' => 'Ya pagué por QR, tengo comprobante']);
+        $this->assertFalse($service->handle($proof, $whatsapp));
+    }
+
     public function test_consecutive_text_fragments_are_grouped_into_one_draft(): void
     {
         config(['agent.group_seconds' => 3]);

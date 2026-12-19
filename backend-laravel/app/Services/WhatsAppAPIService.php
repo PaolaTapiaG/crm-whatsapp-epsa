@@ -56,10 +56,10 @@ class WhatsAppAPIService
         return $this->send($to, ['type' => 'template', 'template' => $payload], retry: false) + ['media_id' => $mediaId];
     }
 
-    public function sendImage(string $to, UploadedFile $file): array
+    public function sendImage(string $to, UploadedFile $file, bool $retry = true, ?string $reference = null): array
     {
         $mediaId = $this->uploadMedia($file->getRealPath(), $file->getMimeType() ?: 'image/jpeg');
-        return $this->send($to, ['type' => 'image', 'image' => ['id' => $mediaId]]) + ['media_id' => $mediaId];
+        return $this->send($to, ['type' => 'image', 'image' => ['id' => $mediaId]] + ($reference ? ['biz_opaque_callback_data' => $reference] : []), retry: $retry) + ['media_id' => $mediaId];
     }
 
     public function sendAudio(string $to, UploadedFile $file): array

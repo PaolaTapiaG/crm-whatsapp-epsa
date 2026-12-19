@@ -47,6 +47,10 @@ class ProcessMessageJob implements ShouldQueue
     {
         $messageId = $this->payload['message_id'] ?? null;
         $mode = \App\Models\AgentProfile::mode();
+        if ($mode !== 'off' && !empty($this->payload['stored_message_id'])) {
+            $source = Message::find($this->payload['stored_message_id']);
+            if ($source && app(\App\Services\PaymentQrService::class)->handle($source, $whatsAppApi)) return;
+        }
         if ($mode !== 'legacy') {
             if (in_array($mode, ['supervised', 'semi_autonomous', 'autonomous'], true) && !empty($this->payload['stored_message_id'])) {
                 $message = Message::find($this->payload['stored_message_id']);
