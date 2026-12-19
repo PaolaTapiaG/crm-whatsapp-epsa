@@ -24,7 +24,7 @@ class AgentDraftDelivery
                 return null;
             }
             $mode = \App\Models\AgentProfile::mode();
-            if (!in_array($mode, ['supervised', 'semi_autonomous', 'autonomous'], true) || ($reviewer === null && ($mode === 'supervised' || ($mode === 'semi_autonomous' && !in_array($draft->action, ['greet', 'clarify', 'search_knowledge'], true))))) {
+            if (!in_array($mode, ['supervised', 'semi_autonomous', 'autonomous'], true) || ($reviewer === null && !$this->agent->mayAutoDeliver($draft, $mode))) {
                 return null;
             }
             if ($reviewer === null && in_array($draft->reason, ['delivery_rejected', 'quota_blocked'], true)) {
@@ -41,7 +41,7 @@ class AgentDraftDelivery
                 return null;
             }
             if ($reviewer === null && (
-                $conversation->assigned_to !== null || ($this->agent->isHumanOwned($conversation) && !$draft->ticket_id)
+                $conversation->assigned_to !== null || ($this->agent->isHumanOwned($conversation) && !$draft->ticket_id && !($this->agent->canAssistPending($conversation) && $this->agent->simpleAnswer($source->text)))
             )) {
                 return null;
             }

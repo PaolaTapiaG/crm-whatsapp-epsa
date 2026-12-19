@@ -56,7 +56,7 @@ class ProcessMessageJob implements ShouldQueue
                 $message = Message::find($this->payload['stored_message_id']);
                 if ($message) {
                     $draft = app(AgentService::class)->process($message, $mode);
-                    if ($draft && ($mode === 'autonomous' || ($mode === 'semi_autonomous' && in_array($draft->action, ['greet', 'clarify', 'search_knowledge'], true)))) {
+                    if ($draft && app(AgentService::class)->mayAutoDeliver($draft, $mode)) {
                         app(AgentDraftDelivery::class)->deliver($draft);
                     }
                 }

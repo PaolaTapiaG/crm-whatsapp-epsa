@@ -110,6 +110,27 @@ class WhatsAppAgentTest extends TestCase
         $this->assertFalse($service->handle($proof, $whatsapp));
     }
 
+    public function test_pending_chat_can_answer_hours_and_acknowledge_payment_without_releasing_operator(): void
+    {
+        config(['agent.mode' => 'semi_autonomous']);
+        $chat = Conversation::factory()->create(['status' => 'transferred', 'channel' => 'whatsapp', 'assigned_to' => null, 'context' => ['operator_required' => true]]);
+        $chat->client()->update(['whatsapp_number' => '59170000000']);
+        Http::fake([self::GRAPH . '/123/messages' => Http::sequence()->push(['messages' => [['id' => 'wamid-hours']]])->push(['messages' => [['id' => 'wamid-payment']]])]);
+        $agent = app(\App\Services\AgentService::class);
+        $delivery = app(\App\Services\AgentDraftDelivery::class);
+        foreach (['Horarios' => '14:00', 'Ya pagué' => 'revisará tu pago'] as $text => $expected) {
+            $source = Message::create(['conversation_id' => $chat->id, 'sender' => 'user', 'text' => $text]);
+            $draft = $agent->process($source, 'semi_autonomous');
+            $this->assertNotNull($draft);
+            $this->assertStringContainsString($expected, $draft->body);
+            $this->assertTrue($agent->mayAutoDeliver($draft, 'semi_autonomous'));
+            $this->assertSame('sent', $delivery->deliver($draft)->status);
+        }
+        $this->assertSame('transferred', $chat->fresh()->status);
+        $this->assertDatabaseCount('tickets', 1);
+        Http::assertSentCount(2);
+    }
+
     public function test_consecutive_text_fragments_are_grouped_into_one_draft(): void
     {
         config(['agent.group_seconds' => 3]);
@@ -177,8 +198,8 @@ class WhatsAppAgentTest extends TestCase
             self::GRAPH . '/123/messages' => Http::response(['messages' => [['id' => 'wamid-automatic']]]),
         ]);
 
-        $this->incoming('incoming-1', ['text' => ['body' => 'Cuándo atienden']])->assertOk();
-        $this->incoming('incoming-1', ['text' => ['body' => 'Cuándo atienden']])->assertOk();
+        $this->incoming('incoming-1', ['text' => ['body' => 'Qué horario especial tienen el próximo feriado']])->assertOk();
+        $this->incoming('incoming-1', ['text' => ['body' => 'Qué horario especial tienen el próximo feriado']])->assertOk();
         $this->incoming('incoming-2', ['text' => ['body' => 'Hola de nuevo']])->assertOk();
 
         $this->assertSame('escalate_to_human', AgentDraft::sole()->action);

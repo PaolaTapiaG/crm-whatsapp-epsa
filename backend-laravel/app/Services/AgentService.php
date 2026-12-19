@@ -35,7 +35,11 @@ class AgentService
         }
 
         $conversation = $message->conversation;
-        if ($this->isHumanOwned($conversation)) {
+        $simple = $message->message_type === 'text' ? $this->simpleAnswer($message->text) : null;
+        if ($simple && $simple['action'] === 'greet' && !$conversation->messages()->where('sender', 'bot')->exists() && str_starts_with($simple['body'], '¡Hola!')) {
+            $simple['body'] = '¡Hola! Soy '.AgentProfile::current()['name'].', el asistente de inteligencia artificial de EPSA El Portillo. ¿En qué puedo ayudarte?';
+        }
+        if ($this->isHumanOwned($conversation) && !($simple && $this->canAssistPending($conversation) && $mode !== 'supervised')) {
             return null;
         }
 
@@ -59,7 +63,7 @@ class AgentService
             }
         }
         $image = null;
-        $decision = null;
+        $decision = $simple;
 
         try {
             if (in_array($type, ['image', 'audio'], true) && !empty($metadata['media_id'])) {
@@ -81,7 +85,7 @@ class AgentService
                     ->onConnection(WhatsAppQueue::connection(true))->onQueue('agent-memory')->afterCommit();
             }
             $profile = AgentProfile::current();
-            $memory = app(AgentMemory::class)->recover($conversation, $message, $profile['history_limit']);
+            $memory = $simple ? ['history' => []] : app(AgentMemory::class)->recover($conversation, $message, $profile['history_limit']);
             $context = $memory['history'];
             $metadata['agent_history_count'] = count($context);
 
@@ -108,7 +112,7 @@ class AgentService
                 return null;
             }
             $message->update(['metadata' => $metadata]);
-            if ($this->isHumanOwned($locked)) {
+            if ($this->isHumanOwned($locked) && !($this->simpleAnswer($text) && $this->canAssistPending($locked) && $mode !== 'supervised')) {
                 return null;
             }
 
@@ -134,9 +138,40 @@ class AgentService
             || (bool) data_get($conversation->context, 'operator_required');
     }
 
+    public function canAssistPending(Conversation $conversation): bool
+    {
+        return $conversation->assigned_to === null && !in_array($conversation->status, ['closed', 'finished'], true);
+    }
+
+    public function simpleAnswer(string $text): ?array
+    {
+        $normalized = Str::lower(Str::ascii(trim($text, " !?.¿¡")));
+        if (preg_match('/\b(ya\s+(?:he\s+)?pagu[eé]|ya\s+(?:hice|realice|efectue)\s+(?:el\s+)?pago|pago\s+realizado)\b/u', $normalized) && !preg_match('/\b(no|todavia|aun)\b/', $normalized)) {
+            return ['action' => 'escalate_to_human', 'reason' => 'payment_reported', 'body' => '¡Gracias por avisarnos! El operador revisará tu pago. Si todavía no enviaste el comprobante, puedes adjuntarlo aquí. Te avisaremos cuando sea verificado.'];
+        }
+        if (preg_match('/^(?:hola[, ]+|buenas[, ]+)?(?:(?:cual(?:es)? (?:es|son) (?:el|los) )?horarios?(?: de atencion)?|(?:a que (?:hora|ora) (?:abren|cierran|atienden|atiendn))|(?:cuando atienden))$/u', $normalized)) {
+            $article = KnowledgeArticle::available()->whereRaw('lower(title) like ?', ['%horario%'])->first();
+            if ($article) return ['action' => 'search_knowledge', 'article_id' => $article->id, 'body' => $article->answer];
+            return ['action' => 'search_knowledge', 'body' => 'Atendemos de lunes a viernes de 14:00 a 18:00 y los sábados de 08:00 a 12:00. Los domingos y feriados permanecemos cerrados.'];
+        }
+        if (in_array($normalized, ['gracias', 'muchas gracias', 'muchisimas gracias', 'ok gracias'], true)) {
+            return ['action' => 'greet', 'body' => '¡Con gusto! Si necesitas algo más, aquí estoy para ayudarte.'];
+        }
+        if (in_array($normalized, ['hola', 'hol', 'buen dia', 'buenos dias', 'buenas tardes', 'buenas noches'], true)) {
+            return ['action' => 'greet', 'body' => '¡Hola! ¿En qué puedo ayudarte?'];
+        }
+        return null;
+    }
+
+    public function mayAutoDeliver(AgentDraft $draft, string $mode): bool
+    {
+        return $mode === 'autonomous' || ($mode === 'semi_autonomous' && (in_array($draft->action, ['greet', 'clarify', 'search_knowledge'], true) || $draft->reason === 'payment_reported'));
+    }
+
     public function answer(string $text, array $history = [], ?string $image = null, int $timeout = 14, ?string $threadId = null, array $memory = []): array
     {
         $profile = AgentProfile::current();
+        if ($image === null && ($simple = $this->simpleAnswer($text)) && ($simple['reason'] ?? '') === 'payment_reported') return $simple;
         if ($this->requiresPrivateReview($text)) {
             return $this->handoff('private_account');
         }
@@ -272,6 +307,7 @@ PROMPT;
         ]);
         $ticket->update(['ticket_number' => 'TKT-' . now()->year . '-' . str_pad((string) $ticket->id, 6, '0', STR_PAD_LEFT)]);
         $ticket->history()->create(['action' => 'created', 'to_status' => 'open']);
+        $wasTransferred = $conversation->status === 'transferred';
         $conversation->update([
             'status' => 'transferred',
             'priority' => $priority === 'high' ? 'high' : $conversation->priority,
@@ -286,6 +322,9 @@ PROMPT;
                 'internal' => true,
                 'metadata' => ['type' => 'transfer', 'reason' => $decision['reason'] ?? $decision['action']],
             ]);
+            if ($wasTransferred && ($decision['reason'] ?? '') === 'payment_reported') {
+                \App\Jobs\NotifyOperators::dispatch('transfer', 'payment-'.$message->id)->onConnection(WhatsAppQueue::connection(true))->onQueue(config('whatsapp.outbound_queue'))->afterCommit();
+            }
             \App\Jobs\ResumeUnansweredTransfer::dispatch($transfer->id)
                 ->onConnection(WhatsAppQueue::connection())->onQueue('whatsapp')->delay(now()->addMinutes(5))->afterCommit();
         }
