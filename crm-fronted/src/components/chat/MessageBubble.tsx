@@ -40,7 +40,8 @@ export const MessageBubble: React.FC<Props> = ({ message }) => {
   const outbound = !isInternal && ['human', 'bot'].includes(message.sender);
   const age = Date.now() - Date.parse(message.updated_at || message.created_at);
   const status = message.metadata?.delivery_status;
-  const delivery = status === 'queued' && age > 60_000 ? 'En cola · pendiente del servicio de envío'
+  const delivery = status === 'failed' && message.metadata?.delivery_errors?.some(error => error.code === 131047) ? 'Ventana de 24 h vencida · utiliza una plantilla aprobada'
+    : status === 'queued' && age > 60_000 ? 'En cola · pendiente del servicio de envío'
     : status === 'sending' && age > 60_000 ? deliveryLabels.uncertain
     : message.metadata?.delivery_reason === 'quota_blocked' ? 'Bloqueado por la cuota de WhatsApp'
     : status ? deliveryLabels[status] : undefined;

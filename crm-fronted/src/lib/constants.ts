@@ -57,6 +57,7 @@ export interface Message {
     voice_reply?: string;
     delivery_status?: string;
     delivery_reason?: string;
+    delivery_errors?: Array<{ code?: number }>;
   };
   created_at: string;
   updated_at?: string;

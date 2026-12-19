@@ -99,6 +99,7 @@ class OperatorController extends Controller
         $recipient = preg_replace('/\D/', '', (string) $conversation->client?->whatsapp_number);
         abort_unless($recipient && (!isset($data['to']) || preg_replace('/\D/', '', $data['to']) === $recipient),
             422, 'El destino debe corresponder al contacto de esta conversación.');
+        $this->ensureServiceWindow($conversation);
 
         $sender = $request->user()?->id;
         $connection = WhatsAppQueue::connection(outbound: true);
@@ -188,13 +189,46 @@ class OperatorController extends Controller
     {
         $this->ensureWhatsAppChannel($conversationId);
         $data = $request->validate(['to' => 'required|string', 'file' => 'required|file|mimes:jpg,jpeg,png,pdf,doc,docx|max:8192']);
+        $conversation = Conversation::with('client')->findOrFail($conversationId);
+        abort_unless(preg_replace('/\D/', '', $data['to']) === preg_replace('/\D/', '', (string) $conversation->client->whatsapp_number), 422, 'El destino no corresponde al contacto.');
+        $this->ensureServiceWindow($conversation);
         $result = $this->whatsApp->sendFile($data['to'], $data['file']);
         $messageData = ['conversation_id' => $conversationId, 'sender' => 'human', 'text' => 'Archivo enviado: ' . $data['file']->getClientOriginalName(), 'metadata' => ['kind' => 'attachment', 'filename' => $data['file']->getClientOriginalName(), 'media_id' => $result['media_id'] ?? null, 'media_type' => str_starts_with($data['file']->getMimeType() ?: '', 'image/') ? 'image' : 'document', 'delivery' => $result['data'] ?? null]];
         if ($request->user() && Schema::hasColumn('messages', 'sender_id')) {
             $messageData['sender_id'] = $request->user()->id;
         }
+        $messageData['whatsapp_message_id'] = data_get($result, 'data.messages.0.id');
+        $messageData['metadata']['delivery_status'] = $messageData['whatsapp_message_id'] ? 'accepted' : 'uncertain';
         Message::create($messageData);
         return response()->json(['success' => true, 'data' => $result]);
+    }
+
+    private function ensureServiceWindow(Conversation $conversation): void
+    {
+        $last = Message::whereIn('conversation_id', Conversation::where('client_id', $conversation->client_id)->where('channel', 'whatsapp')->select('id'))->where('sender', 'user')->where('internal', false)->latest('id')->first();
+        if ($last) {
+            $timestamp = (int) (data_get($last->metadata, 'received_timestamp') ?: $last->created_at->timestamp);
+            abort_if(now()->timestamp - $timestamp >= 86400, 422, 'La ventana de WhatsApp de 24 horas terminó. Envía una plantilla aprobada o espera una respuesta del cliente.');
+        }
+    }
+
+    public function templates()
+    {
+        return response()->json(['data' => $this->whatsApp->approvedTemplates()]);
+    }
+
+    public function sendTemplate(Request $request, Conversation $conversation)
+    {
+        $this->ensureWhatsAppChannel($conversation->id);
+        $data = $request->validate(['name' => 'required|string|max:512', 'language' => 'required|string|max:20', 'image' => 'nullable|file|mimes:jpg,jpeg,png|max:5120']);
+        $template = collect($this->whatsApp->approvedTemplates())->first(fn ($item) => $item['name'] === $data['name'] && $item['language'] === $data['language']);
+        abort_unless($template, 422, 'Plantilla aprobada no disponible.');
+        $result = $this->whatsApp->sendApprovedTemplate($conversation->client->whatsapp_number, $template, $request->file('image'));
+        $wamid = data_get($result, 'data.messages.0.id');
+        Message::create(['conversation_id' => $conversation->id, 'sender' => 'human', 'sender_id' => $request->user()?->id,
+            'text' => collect($template['components'])->firstWhere('type', 'BODY')['text'] ?? $template['name'], 'whatsapp_message_id' => $wamid,
+            'metadata' => ['kind' => 'template', 'media_id' => $result['media_id'], 'media_type' => $result['media_id'] ? 'image' : null, 'delivery_status' => $wamid ? 'accepted' : 'uncertain']]);
+        return response()->json(['success' => true]);
     }
 
     public function media(string $mediaId)

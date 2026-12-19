@@ -33,6 +33,29 @@ class WhatsAppAPIService
         ] + ($reference === null ? [] : ['biz_opaque_callback_data' => $reference]), retry: $retry);
     }
 
+    public function approvedTemplates(): array
+    {
+        $account = (string) config('whatsapp.business_account_id');
+        if (!ctype_digit($account)) $account = (string) \Illuminate\Support\Facades\Cache::get('whatsapp.business_account_id');
+        abort_unless(ctype_digit($account), 503, 'Configura el ID de WhatsApp Business para consultar plantillas aprobadas.');
+        $response = Http::withToken($this->accessToken)->connectTimeout(3)->timeout(10)->get("{$this->apiUrl}/{$account}/message_templates", ['fields' => 'name,status,language,category,components', 'limit' => 100]);
+        abort_unless($response->successful(), 502, 'Meta no permitió consultar las plantillas.');
+        return collect($response->json('data', []))->filter(fn ($t) => ($t['status'] ?? '') === 'APPROVED' && collect($t['components'] ?? [])->every(fn ($c) => !str_contains((string) ($c['text'] ?? ''), '{{') && ($c['type'] !== 'HEADER' || in_array($c['format'] ?? '', ['TEXT', 'IMAGE'], true)) && ($c['type'] !== 'BUTTONS' || collect($c['buttons'] ?? [])->every(fn ($b) => !str_contains((string) ($b['url'] ?? ''), '{{')))))->values()->all();
+    }
+
+    public function sendApprovedTemplate(string $to, array $template, ?UploadedFile $image): array
+    {
+        $header = collect($template['components'])->firstWhere('type', 'HEADER');
+        abort_unless((($header['format'] ?? '') === 'IMAGE') === ($image !== null), 422, 'Selecciona la imagen requerida por esta plantilla.');
+        $payload = ['name' => $template['name'], 'language' => ['code' => $template['language']]];
+        $mediaId = null;
+        if ($image) {
+            $mediaId = $this->uploadMedia($image->getRealPath(), $image->getMimeType());
+            $payload['components'] = [['type' => 'header', 'parameters' => [['type' => 'image', 'image' => ['id' => $mediaId]]]]];
+        }
+        return $this->send($to, ['type' => 'template', 'template' => $payload], retry: false) + ['media_id' => $mediaId];
+    }
+
     public function sendImage(string $to, UploadedFile $file): array
     {
         $mediaId = $this->uploadMedia($file->getRealPath(), $file->getMimeType() ?: 'image/jpeg');

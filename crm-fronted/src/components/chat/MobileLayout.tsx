@@ -15,6 +15,7 @@ import { MessageBubble } from './MessageBubble';
 import { AgentDraftPanel } from './AgentDraftPanel';
 import { channelLabel, conversationChannel, isManualConversation, phoneHref } from '../../lib/format';
 import { ContactNameEditor } from '../ContactNameEditor';
+import { WhatsAppTemplates } from './WhatsAppTemplates';
 
 interface Props {
   mobileView: MobileView;
@@ -299,6 +300,7 @@ export const MobileLayout: React.FC<Props> = (props) => {
           <div className="border-t border-[var(--color-border)] bg-[var(--color-surface)] p-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
             <Link className="mb-2 inline-block text-xs font-semibold text-[var(--color-primary)] underline"
               to={`/admin/tickets?conversation_id=${active.id}&channel=${conversationChannel(active)}`}>Expedientes de esta conversación</Link>
+            {!isManualConversation(active) && <div className="mb-2"><WhatsAppTemplates key={active.id} conversationId={active.id} onSent={() => props.onDraftSent?.()} /></div>}
             <div className="flex items-end gap-2">
               {!isManualConversation(active) && (
               <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)]">

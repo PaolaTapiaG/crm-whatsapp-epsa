@@ -20,6 +20,7 @@ import { useVoiceRecorder } from '../hooks/useVoiceRecorder';
 import { api } from '../services/api';
 import { isNativeOperatorApp, notifyOperator, requestNotificationPermission, unlockOperatorAudio } from '../lib/notifyOperator';
 import { androidPushActive, androidPushPreferred, disableAndroidPush, enableAndroidPush, isAndroidApp } from '../lib/androidPush';
+import { WhatsAppTemplates } from '../components/chat/WhatsAppTemplates';
 import { readStored, writeStored } from '../lib/storage';
 import { conversationChannel, isManualConversation, requiresAttention } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -333,7 +334,7 @@ const OperatorChatPage: React.FC = () => {
       setNotice('Archivo enviado correctamente.');
       await reloadMessages();
     } catch (error: any) {
-      setNotice(error?.response?.data?.error || error?.message || 'No se pudo enviar el archivo.');
+      setNotice(error?.response?.data?.message || error?.response?.data?.error || error?.message || 'No se pudo enviar el archivo.');
     }
   };
 
@@ -622,6 +623,7 @@ const OperatorChatPage: React.FC = () => {
                       />
                       <div className="flex justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-1.5 text-xs">
                         <Link className="font-semibold text-[var(--color-primary)] underline" to={`/admin/tickets?conversation_id=${active.id}&channel=${conversationChannel(active)}`}>Expedientes de esta conversación</Link>
+                        {!isManualConversation(active) && <WhatsAppTemplates key={active.id} conversationId={active.id} onSent={() => void reloadMessages()} />}
                         {syncError && <span role="status">Actualización interrumpida. Reintentando…</span>}
                       </div>
 

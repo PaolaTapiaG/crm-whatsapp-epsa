@@ -88,6 +88,9 @@ class WhatsAppService
 
         $client = $this->findOrCreateClient($data);
         $conversation = $this->findOrCreateConversation($client, $data);
+        if ($conversation->status === 'transferred' && !$conversation->assigned_to && $conversation->updated_at->lte(now()->subMinutes(5))) {
+            $conversation->update(['status' => 'active', 'context' => array_replace($conversation->context ?? [], ['operator_required' => false])]);
+        }
         $userMessage = $this->saveUserMessage($conversation, $data);
         $client->update(['last_interaction_at' => now()]);
 

@@ -1,0 +1,17 @@
+import { useState } from 'react';
+import axios from 'axios';
+import { API_BASE_URL } from '../../config/api';
+
+type Template = { name: string; language: string; category: string; components: Array<{ type: string; format?: string; text?: string }> };
+export function WhatsAppTemplates({ conversationId, onSent }: { conversationId: number; onSent: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [selected, setSelected] = useState('');
+  const [image, setImage] = useState<File>();
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const template = templates[Number(selected)];
+  const requiresImage = template?.components.some(c => c.type === 'HEADER' && c.format === 'IMAGE');
+  const show = async () => { setOpen(true); setBusy(true); setNotice(''); try { const res = await axios.get(`${API_BASE_URL}/operator/templates`); setTemplates(res.data.data); setSelected(''); } catch (e) {setNotice(axios.isAxiosError(e) ? e.response?.data?.message || 'No se pudieron consultar las plantillas.' : 'No se pudieron consultar las plantillas.');} finally {setBusy(false);} };
+  return <><button type="button" onClick={() => void show()} className="text-xs font-semibold text-[var(--color-primary)] underline">Plantillas WhatsApp</button>{open && <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-3"><section role="dialog" aria-label="Plantillas aprobadas" className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl bg-[var(--color-surface)] p-4 text-[var(--color-text)]"><div className="flex justify-between gap-3"><h2 className="font-bold">Plantillas aprobadas por Meta</h2><button onClick={() => setOpen(false)}>Cerrar</button></div><p className="my-2 text-sm">Para contactar fuera de 24 horas. Meta puede aplicar cargos según la categoría.</p><select value={selected} onChange={e => {setSelected(e.target.value);setImage(undefined);}} className="w-full rounded border bg-[var(--color-background)] p-2"><option value="">Seleccionar plantilla</option>{templates.map((t,i)=><option key={`${t.name}-${t.language}`} value={i}>{t.name} · {t.language} · {t.category}</option>)}</select>{selected !== '' && template && <><p className="my-3 whitespace-pre-wrap text-sm">{template.components.find(c => c.type === 'BODY')?.text}</p>{requiresImage && <input type="file" accept="image/jpeg,image/png" onChange={e => setImage(e.target.files?.[0])} className="w-full text-sm"/>}</>}{notice && <p role="status" className="my-3 text-sm">{notice}</p>}{!busy && !templates.length && !notice && <p className="my-3 text-sm">No hay plantillas compatibles aprobadas.</p>}<button disabled={busy || selected === '' || (requiresImage && !image)} className="mt-3 rounded bg-[var(--color-primary)] px-4 py-2 text-white disabled:opacity-50" onClick={async()=>{if(!template)return;setBusy(true);setNotice('');try{const form=new FormData();form.append('name',template.name);form.append('language',template.language);if(image)form.append('image',image);await axios.post(`${API_BASE_URL}/operator/conversation/${conversationId}/template`,form);onSent();setOpen(false);}catch(e){setNotice(axios.isAxiosError(e)?e.response?.data?.message || 'No se pudo enviar.':'No se pudo enviar.');}finally{setBusy(false);}}}>{busy?'Procesando…':'Enviar plantilla'}</button></section></div>}</>;
+}

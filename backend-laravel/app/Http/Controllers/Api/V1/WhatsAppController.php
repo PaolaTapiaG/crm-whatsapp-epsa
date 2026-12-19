@@ -62,6 +62,13 @@ class WhatsAppController extends Controller
 
             // Extraer mensajes
             $messages = $this->extractMessages($payload);
+            foreach ($payload['entry'] ?? [] as $entry) {
+                foreach ($entry['changes'] ?? [] as $change) {
+                    if (ctype_digit((string) ($entry['id'] ?? '')) && (string) data_get($change, 'value.metadata.phone_number_id') === (string) config('whatsapp.phone_number_id')) {
+                        \Illuminate\Support\Facades\Cache::forever('whatsapp.business_account_id', (string) $entry['id']);
+                    }
+                }
+            }
             foreach (data_get($payload, 'entry.*.changes.*.value', []) as $value) {
                 $phone = data_get($value, 'metadata.phone_number_id');
                 if (!$phone || (string) $phone === (string) config('whatsapp.phone_number_id')) {
@@ -368,7 +375,7 @@ class WhatsAppController extends Controller
     public function status()
     {
         $agentMode = \App\Models\AgentProfile::mode();
-        $usingAgent = in_array($agentMode, ['supervised', 'autonomous'], true);
+        $usingAgent = in_array($agentMode, ['supervised', 'semi_autonomous', 'autonomous'], true);
         $legacyProvider = env('AI_PROVIDER', 'groq');
         return response()->json([
             'success' => true,
