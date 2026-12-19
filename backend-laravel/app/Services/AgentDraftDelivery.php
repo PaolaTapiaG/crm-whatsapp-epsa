@@ -41,7 +41,7 @@ class AgentDraftDelivery
                 return null;
             }
             if ($reviewer === null && (
-                $conversation->assigned_to !== null || ($this->agent->isHumanOwned($conversation) && !$draft->ticket_id && !($this->agent->canAssistPending($conversation) && $this->agent->simpleAnswer($source->text)))
+                $conversation->assigned_to !== null || ($this->agent->isHumanOwned($conversation) && !$draft->ticket_id && !($this->agent->canAssistPending($conversation) && in_array($draft->action, ['greet', 'clarify', 'search_knowledge'], true)))
             )) {
                 return null;
             }

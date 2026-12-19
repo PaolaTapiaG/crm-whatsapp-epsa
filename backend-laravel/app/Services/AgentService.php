@@ -35,16 +35,20 @@ class AgentService
         }
 
         $conversation = $message->conversation;
-        $simple = $message->message_type === 'text' ? $this->simpleAnswer($message->text) : null;
-        if ($simple && $simple['action'] === 'greet' && !$conversation->messages()->where('sender', 'bot')->exists() && str_starts_with($simple['body'], '¡Hola!')) {
-            $simple['body'] = '¡Hola! Soy '.AgentProfile::current()['name'].', el asistente de inteligencia artificial de EPSA El Portillo. ¿En qué puedo ayudarte?';
+        $inputText = $message->text;
+        if (preg_match('/^[1-6]$/', trim($inputText)) && str_contains((string) $conversation->messages()->where('id', '<', $message->id)->where('sender', 'bot')->latest('id')->value('text'), '3. Pagar por QR')) {
+            $inputText = ['1' => 'Consultar saldo', '2' => 'Consultar factura', '3' => 'Pagar por QR', '4' => 'Quiero reportar un problema con el agua', '5' => 'Horarios', '6' => 'Quiero hablar con un operador'][trim($inputText)];
         }
-        if ($this->isHumanOwned($conversation) && !($simple && $this->canAssistPending($conversation) && $mode !== 'supervised')) {
+        $simple = $message->message_type === 'text' ? $this->simpleAnswer($inputText) : null;
+        if ($simple && $simple['action'] === 'greet' && str_starts_with($simple['body'], '¡Hola!') && !$conversation->messages()->where('sender', 'bot')->exists()) {
+            $simple['body'] = '¡Hola! Soy '.AgentProfile::current()['name'].', el asistente de inteligencia artificial de EPSA El Portillo. ¿En qué puedo ayudarte? Puedes escribir tu consulta o elegir una opción.\n\n'.self::menu();
+        }
+        if ($this->isHumanOwned($conversation) && !($this->canAssistPending($conversation) && $mode !== 'supervised')) {
             return null;
         }
 
         $metadata = $message->metadata ?? [];
-        $text = $metadata['caption'] ?? $message->text;
+        $text = $metadata['caption'] ?? $inputText;
         $type = $metadata['message_type'] ?? 'text';
         if ($type === 'text' && config('agent.group_seconds') > 0) {
             $newer = $conversation->messages()->fromUser()->where('id', '>', $message->id)
@@ -60,6 +64,7 @@ class AgentService
                 ->where('message_type', 'text')->orderBy('id')->limit(20)->pluck('text');
             if ($fragments->count() > 1) {
                 $text = $fragments->implode("\n");
+                $simple = $this->simpleAnswer($text);
             }
         }
         $image = null;
@@ -112,7 +117,7 @@ class AgentService
                 return null;
             }
             $message->update(['metadata' => $metadata]);
-            if ($this->isHumanOwned($locked) && !($this->simpleAnswer($text) && $this->canAssistPending($locked) && $mode !== 'supervised')) {
+            if ($this->isHumanOwned($locked) && !($this->canAssistPending($locked) && $mode !== 'supervised' && in_array($decision['action'], ['greet', 'clarify', 'search_knowledge'], true)) && !($this->simpleAnswer($text) && $this->canAssistPending($locked) && $mode !== 'supervised')) {
                 return null;
             }
 
@@ -146,10 +151,16 @@ class AgentService
     public function simpleAnswer(string $text): ?array
     {
         $normalized = Str::lower(Str::ascii(trim($text, " !?.¿¡")));
+        if (in_array($normalized, ['menu', 'opciones', 'menu principal', 'ver menu', 'quiero ver el menu'], true)) {
+            return ['action' => 'greet', 'body' => self::menu()];
+        }
+        if (in_array($normalized, ['consultar saldo', 'consultar factura', 'quiero consultar mi saldo', 'cuanto debo'], true)) {
+            return ['action' => 'clarify', 'body' => 'Claro. ¿A nombre de qué socio está registrado el servicio? Así podremos verificar la cuenta.'];
+        }
         if (preg_match('/\b(ya\s+(?:he\s+)?pagu[eé]|ya\s+(?:hice|realice|efectue)\s+(?:el\s+)?pago|pago\s+realizado)\b/u', $normalized) && !preg_match('/\b(no|todavia|aun)\b/', $normalized)) {
             return ['action' => 'escalate_to_human', 'reason' => 'payment_reported', 'body' => '¡Gracias por avisarnos! El operador revisará tu pago. Si todavía no enviaste el comprobante, puedes adjuntarlo aquí. Te avisaremos cuando sea verificado.'];
         }
-        if (preg_match('/^(?:hola[, ]+|buenas[, ]+)?(?:(?:cual(?:es)? (?:es|son) (?:el|los) )?horarios?(?: de atencion)?|(?:a que (?:hora|ora) (?:abren|cierran|atienden|atiendn))|(?:cuando atienden))$/u', $normalized)) {
+        if (preg_match('/^(?:hola[, ]+|buenas[, ]+)?(?:(?:cual(?:es)? (?:es|son) (?:el|los) )?horarios?(?: de atencion)?|(?:a que (?:hora|ora) (?:abren|cierran|atienden|atiendn))|(?:cuando atienden)|(?:me (?:puede|pueden|podrias) (?:decir|indicar|informar) (?:el |los )?horarios?(?: de atencion)?))$/u', $normalized)) {
             $article = KnowledgeArticle::available()->whereRaw('lower(title) like ?', ['%horario%'])->first();
             if ($article) return ['action' => 'search_knowledge', 'article_id' => $article->id, 'body' => $article->answer];
             return ['action' => 'search_knowledge', 'body' => 'Atendemos de lunes a viernes de 14:00 a 18:00 y los sábados de 08:00 a 12:00. Los domingos y feriados permanecemos cerrados.'];
@@ -161,6 +172,11 @@ class AgentService
             return ['action' => 'greet', 'body' => '¡Hola! ¿En qué puedo ayudarte?'];
         }
         return null;
+    }
+
+    public static function menu(): string
+    {
+        return "*Menú de atención EPSA El Portillo*\n1. Consultar saldo\n2. Consultar factura\n3. Pagar por QR\n4. Reportar un problema con el agua\n5. Horarios de atención\n6. Hablar con un operador\n\nPuedes elegir un número o contarme directamente qué necesitas.";
     }
 
     public function mayAutoDeliver(AgentDraft $draft, string $mode): bool

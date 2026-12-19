@@ -17,6 +17,9 @@ class PaymentQrService
     public function handle(Message $source, WhatsAppAPIService $whatsapp): bool
     {
         $text = Str::lower(Str::ascii(trim($source->text ?? '')));
+        if ($text === '3' && str_contains((string) $source->conversation?->messages()->where('id', '<', $source->id)->where('sender', 'bot')->latest('id')->value('text'), '3. Pagar por QR')) {
+            $text = 'pagar por qr';
+        }
         if ($source->sender !== 'user' || !in_array($source->message_type, ['text', 'interactive', 'button'], true)
             || !preg_match('/\bq[\s.\-]*r\b/i', $text)
             || (!preg_match('/\b(pag\w*|manda\w*|envia\w*|pas\w*|quiero|necesito|codigo|compart\w*)\b/i', $text) && !preg_match('/^q[\s.\-]*r[\s!?.,]*$/i', $text))

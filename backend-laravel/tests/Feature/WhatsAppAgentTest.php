@@ -206,7 +206,7 @@ class WhatsAppAgentTest extends TestCase
         $this->assertSame('sent', AgentDraft::sole()->status);
         $this->assertSame('transferred', Conversation::sole()->status);
         $this->assertSame('open', Ticket::sole()->status);
-        Http::assertSentCount(2);
+        Http::assertSentCount(3);
     }
 
     public function test_audio_and_image_are_ingested_and_analyzed_as_distinct_messages(): void
