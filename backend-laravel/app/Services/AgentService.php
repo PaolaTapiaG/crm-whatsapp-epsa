@@ -150,7 +150,7 @@ class AgentService
 
     public function simpleAnswer(string $text): ?array
     {
-        $normalized = Str::lower(Str::ascii(trim($text, " !?.¿¡")));
+        $normalized = trim(Str::lower(Str::ascii($text)), " !?.,\t\n\r");
         if (in_array($normalized, ['menu', 'opciones', 'menu principal', 'ver menu', 'quiero ver el menu'], true)) {
             return ['action' => 'greet', 'body' => self::menu()];
         }
@@ -160,7 +160,7 @@ class AgentService
         if (preg_match('/\b(ya\s+(?:he\s+)?pagu[eé]|ya\s+(?:hice|realice|efectue)\s+(?:el\s+)?pago|pago\s+realizado)\b/u', $normalized) && !preg_match('/\b(no|todavia|aun)\b/', $normalized)) {
             return ['action' => 'escalate_to_human', 'reason' => 'payment_reported', 'body' => '¡Gracias por avisarnos! El operador revisará tu pago. Si todavía no enviaste el comprobante, puedes adjuntarlo aquí. Te avisaremos cuando sea verificado.'];
         }
-        if (preg_match('/^(?:hola[, ]+|buenas[, ]+)?(?:(?:cual(?:es)? (?:es|son) (?:el|los) )?horarios?(?: de atencion)?|(?:a que (?:hora|ora) (?:abren|cierran|atienden|atiendn))|(?:cuando atienden)|(?:me (?:puede|pueden|podrias) (?:decir|indicar|informar) (?:el |los )?horarios?(?: de atencion)?))$/u', $normalized)) {
+        if (preg_match('/^(?:hola[, ]+|buenas[, ]+)?(?:(?:cual(?:es)? (?:es|son) (?:el|los) )?horarios?(?: de atencion)?|(?:a que (?:hora|ora) (?:abren|cierran|atienden|atiendn))|(?:cuando atienden)|(?:me (?:puede|pueden|podrias) (?:decir|indicar|informar) (?:el |los )?horarios?(?: de atencion)?))$/u', $normalized) || preg_match('/\b(?:en que horarios? (?:atienden|abren)|quiero saber (?:el |los )?horarios?(?: de atencion)?|quisiera saber (?:el |los )?horarios?)\b/', $normalized)) {
             $article = KnowledgeArticle::available()->whereRaw('lower(title) like ?', ['%horario%'])->first();
             if ($article) return ['action' => 'search_knowledge', 'article_id' => $article->id, 'body' => $article->answer];
             return ['action' => 'search_knowledge', 'body' => 'Atendemos de lunes a viernes de 14:00 a 18:00 y los sábados de 08:00 a 12:00. Los domingos y feriados permanecemos cerrados.'];
