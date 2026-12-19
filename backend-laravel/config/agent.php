@@ -9,6 +9,7 @@ $cloudflareModel = $cloudflareEndpoint ? '@cf/qwen/qwen3-embedding-0.6b' : null;
 
 return [
     'mode' => env('WHATSAPP_AGENT_MODE', 'legacy'),
+    'natural_replies' => (bool) env('AGENT_NATURAL_REPLIES', false),
     'group_seconds' => (int) env('AGENT_GROUP_SECONDS', 3),
     'embedding_url' => env('AGENT_EMBEDDING_URL') ?: $cloudflareEndpoint,
     'embedding_token' => env('AGENT_EMBEDDING_URL') ? env('AGENT_EMBEDDING_TOKEN') : $cloudflareToken,
